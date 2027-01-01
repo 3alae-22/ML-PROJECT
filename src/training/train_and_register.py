@@ -8,7 +8,7 @@ from xgboost import XGBRegressor
 
 from src.build_features.build_features import FEATURES, HORIZON
 from src.db import get_engine
-from src.training.evaluate import baseline_share, split_weeks, top_share
+from src.training.evaluate import baseline_share, fixed_share, split_weeks, top_share
 
 MODEL_NAME = f"fishing_weekly_zones_h{HORIZON}"
 EXPERIMENT = "weekly_zones"
@@ -53,8 +53,10 @@ def train_and_register():
     metrics = {
         "valid_share": valid_share,
         "valid_baseline": baseline_share(valid),
+        "valid_fixed": fixed_share(valid, train),
         "test_share": top_share(test, model.predict(test[FEATURES])),
         "test_baseline": baseline_share(test),
+        "test_fixed": fixed_share(test, valid),
         "test_best_possible": top_share(test, test["fishing_hours"]),
     }
     print(metrics)

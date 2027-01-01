@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.build_features.build_features import LAST_KNOWN
+from src.build_features.build_features import KEYS, LAST_KNOWN
 
 TOP_N = 10
 VALID_WEEKS = 52
@@ -39,11 +39,20 @@ def baseline_share(df):
     return top_share(df, df[LAST_KNOWN])
 
 
+def fixed_share(df, past):
+    """Same n zones every week: the top n of the last 52 weeks of past."""
+    recent = past[past["week"].isin(sorted(past["week"].unique())[-52:])]
+    usual = recent.groupby(KEYS, as_index=False)["fishing_hours"].sum().rename(columns={"fishing_hours": "usual"})
+    return top_share(df, df[KEYS].merge(usual, on=KEYS, how="left")["usual"].to_numpy())
+
+
 if __name__ == "__main__":
     from src.db import get_engine
 
     data = pd.read_sql_table("table_features", get_engine(), schema="dev")
-    for name, part in zip(["train", "valid", "test"], split_weeks(data)):
+    train, valid, test = split_weeks(data)
+    for name, part, past in [("valid", valid, train), ("test", test, valid)]:
         print(f"{name}: {part['week'].min().date()} -> {part['week'].max().date()}, "
               f"{part['week'].nunique()} weeks, baseline {baseline_share(part):.4f}, "
+              f"fixed zones {fixed_share(part, past):.4f}, "
               f"best possible {top_share(part, part['fishing_hours']):.4f}")

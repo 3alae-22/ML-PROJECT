@@ -6,7 +6,7 @@ import pytest
 
 from src.build_features.build_features import FEATURES, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG, make_features
 from src.db import group_dates
-from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, split_weeks, top_share
+from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed_share, split_weeks, top_share
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
@@ -67,6 +67,15 @@ def test_top_share():
     assert top_share(df, df["fishing_hours"], n=1) == pytest.approx(0.6)
     assert top_share(df, df[LAST_KNOWN], n=1) == pytest.approx(0.3)
     assert baseline_share(df) == pytest.approx(1.0)
+
+
+def test_fixed_share_uses_the_last_52_weeks():
+    zones = {"zone_lat": list(range(11)), "zone_lon": 0}
+    # zone 0 is the best long ago but the worst recently
+    old = pd.DataFrame({"week": WEEKS[0], **zones, "fishing_hours": [1000.0] + [1.0] * 10})
+    recent = [pd.DataFrame({"week": w, **zones, "fishing_hours": [0.0] + [1.0] * 10}) for w in WEEKS[1:53]]
+    target = pd.DataFrame({"week": WEEKS[60], **zones, "fishing_hours": [50.0] + [5.0] * 10})
+    assert fixed_share(target, pd.concat([old, *recent])) == pytest.approx(0.5)
 
 
 def test_group_dates_finds_gaps():

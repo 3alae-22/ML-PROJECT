@@ -43,7 +43,7 @@ Les mots de passe du fichier compose conviennent à un usage local uniquement.
 `raw_*` -> `stg_*` -> `mart_weekly_zone` -> `table_features` -> modèle -> `predictions` -> carte
 
 - `data_pipeline` (chaque jour) : télécharge les dates absentes, lance dbt et ses tests, calcule les features et la prédiction.
-- `training_pipeline` (chaque semaine) : entraîne un XGBoost, ne le promeut que s'il bat le champion, puis met à jour la prédiction.
+- `training_pipeline` (chaque semaine) : entraîne un XGBoost, ne le promeut que s'il bat le champion (ou la meilleure baseline s'il n'y a pas de champion), puis met à jour la prédiction.
 
 L'ingestion accepte `--start` et `--end` pour tester sur quelques jours :
 
@@ -55,14 +55,20 @@ uv run python -m src.ingestion.ingest_fishing_data --start 2025-12-01 --end 2025
 
 Part des heures de pêche réelles captée par les 10 zones prédites, deux semaines après la dernière semaine de données complète. Exécution du 1er janvier 2027, modèle `fishing_weekly_zones_h2` version 1.
 
-| Période | Modèle | Baseline | Top 10 parfait |
-| --- | --- | --- | --- |
-| Validation (30/12/2024 au 28/12/2025) | 63,8 % | 56,1 % | 85,6 % |
-| Test (29/12/2025 au 27/12/2026) | 63,8 % | 55,7 % | 88,5 % |
+| Période | Modèle | Dernière semaine connue | Zones fixes | Top 10 parfait |
+| --- | --- | --- | --- | --- |
+| Validation (30/12/2024 au 28/12/2025) | 63,8 % | 56,1 % | 57,4 % | 85,6 % |
+| Test (29/12/2025 au 27/12/2026) | 63,8 % | 55,7 % | 58,1 % | 88,5 % |
 
-La baseline reprend le top 10 de la dernière semaine connue au moment de prédire, donc deux semaines avant la semaine visée.
+Deux baselines sans modèle :
 
-Sur le test, le modèle gagne 8,1 points (intervalle à 95 % par bootstrap sur les semaines : 4,5 à 11,9). Il fait mieux 38 semaines sur 52, moins bien 14 fois.
+- **Dernière semaine connue** : le top 10 de la dernière semaine connue au moment de prédire, donc deux semaines avant la semaine visée.
+- **Zones fixes** : toujours les 10 mêmes zones, celles qui ont eu le plus d'heures pendant les 52 semaines précédant la période.
+
+Gain du modèle sur le test, avec un intervalle à 95 % par bootstrap sur les semaines :
+
+- 5,7 points sur les zones fixes, la baseline la plus forte (2,4 à 8,9). Il fait mieux 42 semaines sur 52.
+- 8,1 points sur la dernière semaine connue (4,5 à 11,9). Il fait mieux 38 semaines sur 52.
 
 À titre de repère, le top 10 de la semaine juste avant la semaine visée ferait 64,8 %, un peu mieux que le modèle. Cette semaine n'est pas encore publiée quand on prédit : elle ne peut pas servir en pratique.
 
@@ -85,6 +91,7 @@ Ils sont enregistrés avec leurs résultats. Pour les relancer, démarrer les se
 
 ## Limites
 
+- Les prédictions changent peu : sur le test, 8,7 zones sur 10 sont les mêmes d'une semaine à l'autre, contre 5,5 en réalité. Le modèle ne trouve que 36 % des zones qui entrent dans le vrai top 10.
 - Le score de validation est le meilleur de 72 réglages, il est donc un peu optimiste. Changer seulement la graine aléatoire le fait varier d'environ 1,5 point.
 - Les données de pêche arrivent avec 5 jours de retard. La carte montre la semaine suivante du vendredi au dimanche, et la semaine en cours du lundi au jeudi.
 - Les heures prévues servent à classer les zones. Le modèle apprend sur `log(1 + heures)` et sous-estime les volumes.
