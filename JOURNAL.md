@@ -26,3 +26,16 @@ Copernicus vérifié sur les mêmes 7 jours : `stg_copernicus.sst` est égal à 
 - **Preuve** : 1er au 4 décembre 2025, puis les mêmes dates (0 plage demandée), puis jusqu'au 7 (seuls les 5, 6 et 7 sont demandés), pour les trois sources.
 - **Pièges rencontrés** : `copernicusmarine` lit ses identifiants à l'import, le `.env` doit être chargé avant. L'API GFW est appelée avec une fin décalée d'un jour, puis filtrée sur les dates voulues.
 - **Limite** : Open-Meteo gratuit est plafonné à 10 000 appels par jour. L'historique météo complet dépasse probablement ce quota.
+
+## Étape 2 : table hebdomadaire
+
+- **Problème** : trop de zones vides rendraient le modèle inutile. Seuil fixé à 0,10 de zones-semaines actives.
+- **Mesure** : 0,112 à 0,5° (182 zones, 273 semaines, du 4 octobre 2021 au 27 décembre 2026). On garde 0,5°.
+- **Choix** : `mart_weekly_zone` part de `stg_fishing` et ne garde que les semaines complètes. Les zones sont désignées par leur centre.
+- **Alternative écartée** : partir de `int_grid_spine`, dont la grille météo exclut des cellules côtières pêchées.
+- **Preuve** : 198 074,19 h dans la table, 198 074,19 h dans `raw_fishing` sur les mêmes semaines.
+
+## Étape 3 : baseline
+
+- **Choix** : validation et test d'un an chacun, pour couvrir toutes les saisons. Métrique : heures réelles dans le top 10 prédit, divisées par les heures totales de la période.
+- **Mesure** (top 10 de la semaine précédente) : validation 0,6166, test 0,6477. Un top 10 parfait ferait 0,8563 et 0,8853.

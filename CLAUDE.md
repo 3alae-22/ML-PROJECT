@@ -60,8 +60,8 @@ Problèmes connus
 Plan
 [x] 0. État des lieux : conteneurs lancés, tables raw_* présentes, nombre de lignes et dates couvertes
 [x] 1. Corriger les agrégations dans staging, comparer le total des heures à celui de raw_fishing
-[ ] 2. Mesurer la part de zones-semaines actives à 0,5°. Sous 0,10 environ, agrandir les zones. Puis créer mart_weekly_zone
-[ ] 3. Mesurer la baseline sur validation et test
+[x] 2. Mesurer la part de zones-semaines actives à 0,5°. Sous 0,10 environ, agrandir les zones. Puis créer mart_weekly_zone
+[x] 3. Mesurer la baseline sur validation et test
 [ ] 4. Entraîner un seul XGBoost, le suivre dans MLflow, le comparer à la baseline
 [ ] 5. Réparer les DAGs, promouvoir seulement si le modèle bat le champion
 [ ] 6. Application Streamlit : carte et top 10 des zones
