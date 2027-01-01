@@ -90,5 +90,4 @@ Ils sont enregistrés avec leurs résultats. Pour les relancer, démarrer les se
 - Les heures prévues servent à classer les zones. Le modèle apprend sur `log(1 + heures)` et sous-estime les volumes.
 - Le même test sert à comparer le champion à ses successeurs à chaque entraînement. À la longue, ce score devient optimiste.
 - Copernicus est publié avec environ 5 semaines de retard. Le modèle n'utilise donc que des valeurs vieilles de 7 semaines.
-- La météo n'entre pas dans le modèle. Le script `src/ingestion/ingest_weather.py` fonctionne, mais l'historique n'a pas été téléchargé.
 - Les heures de pêche viennent des navires visibles par Global Fishing Watch. Les bateaux sans AIS n'apparaissent pas.

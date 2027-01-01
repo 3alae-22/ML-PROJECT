@@ -108,3 +108,10 @@ Après `docker compose down` puis `up -d` :
 - **Alternative écartée** : garder les anciens à côté. Ils restent dans l'historique git.
 - **Constat** : avec une seule graine, chaque groupe de features semblait utile. Avec 10 graines, seules les moyennes passées dépassent nettement le hasard.
 - **Preuve** : les trois notebooks s'exécutent du début à la fin sans erreur.
+
+## Retrait de la météo
+
+- **Problème** : la météo n'était utilisée ni par dbt, ni par les features, ni par le modèle.
+- **Choix** : supprimer son ingestion, sa source dbt et les anciennes tables dérivées qui en dépendaient (`stg_openmeteo_weather`, `int_grid_spine`, `int_features`, `mrt_table`).
+- **Alternative écartée** : la garder pour plus tard. Seule une prévision météo de la semaine visée serait utile, et cette source ne la fournissait pas.
+- **Preuve** : `dbt run`, `dbt test`, `pytest` et le chargement des DAGs passent après le retrait.

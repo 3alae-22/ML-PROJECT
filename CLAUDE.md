@@ -11,7 +11,7 @@ Stack
 Python 3.12 (uv), PostgreSQL 14, dbt, Airflow 3.2, MLflow 3.10, XGBoost, Docker Compose.
 
 Organisation
-src/ingestion/ : appels API (GFW, Copernicus Marine, Open-Meteo) et chargement dans dev.raw_*
+src/ingestion/ : appels API (GFW, Copernicus Marine) et chargement dans dev.raw_*
 docker/dbt/my_project/models/sources/ : staging -> marts
 src/build_features/, src/training/ : étapes Python
 app/ : application Streamlit

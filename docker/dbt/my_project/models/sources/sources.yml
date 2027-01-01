@@ -4,16 +4,6 @@ sources:
     - name: dev
       database: db
       tables:
-        - name: raw_marine_weather
-          columns:
-            - name: date
-            - name: lat
-            - name: lon
-            - name: wave_height_max
-            - name: wave_period_max
-            - name: swell_height_max
-            - name: wind_speed_max
-            - name: wind_dir
         - name: raw_copernicus
           columns:
             - name: date
