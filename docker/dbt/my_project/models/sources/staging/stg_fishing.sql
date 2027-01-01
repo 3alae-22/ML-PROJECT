@@ -1,24 +1,13 @@
-{{ config(
-    materialized='incremental',
-    unique_key=['date', 'lat_grid', 'lon_grid']
-) }}
+{{ config(materialized='table') }}
 
-WITH source AS (
-    SELECT *
-    FROM {{ source('dev', 'raw_fishing') }}
-),
-
-de_dup AS (
-    SELECT DISTINCT ON (date, lat_grid, lon_grid) *
-    FROM source
-    ORDER BY date, lat_grid, lon_grid
-)
-
+-- geartype: the one with the most hours in the cell
 SELECT
     date,
     lat_grid,
     lon_grid,
-    NULLIF(hours, 'NaN'::float) AS hours,
-    NULLIF(geartype, '') AS geartype,
-    vessel_ids AS vessel_ids
-FROM de_dup
+    SUM(hours) AS hours,
+    (ARRAY_AGG(NULLIF(geartype, '') ORDER BY hours DESC))[1] AS geartype,
+    SUM(vessel_ids) AS vessel_ids
+FROM {{ source('dev', 'raw_fishing') }}
+WHERE hours <> 'NaN'::float
+GROUP BY date, lat_grid, lon_grid
