@@ -61,7 +61,7 @@ Copernicus vérifié sur les mêmes 7 jours : `stg_copernicus.sst` est égal à 
 - **Problème** : imports cassés, adresses `localhost`, paquets manquants, `docker exec` impossible depuis Airflow, champion toujours remplacé.
 - **Choix** : les DAGs appellent le code de `src/`. dbt est installé dans l'image Airflow, dans son propre environnement. `promote` compare le nouveau modèle au champion sur les mêmes semaines, et à la baseline s'il n'y a pas de champion.
 - **Alternative écartée** : monter le socket Docker dans Airflow, ce qui donnerait au conteneur le contrôle de la machine.
-- **Simplification du compose** : un seul conteneur Airflow (`standalone`) remplace les cinq précédents.
+- **Simplification du compose** : un seul conteneur Airflow remplace les cinq précédents.
 - **Problème rencontré** : une panne DNS a fait échouer `extract_gfw` une fois. L'appel réessaie maintenant sur une erreur de connexion.
 - **Preuve** : `data_pipeline` et `training_pipeline` finissent en succès. Version 1 promue.
 
@@ -93,3 +93,10 @@ Après `docker compose down` puis `up -d` :
 - **Preuve** : test 0,6379 contre 0,5570 pour la baseline, gain de 0,0809, intervalle à 95 % de 0,045 à 0,119. 7 tests passent, et le test anti-fuite échoue bien si l'on remet un décalage d'une semaine.
 - **Limite** : la semaine juste avant la cible donnerait 0,6477, mais elle n'est pas disponible à temps.
 - **Problème rencontré** : l'application lisait la nouvelle colonne avant que `predictions` soit réécrite (`KeyError`). Elle demande maintenant ses colonnes dans la requête SQL et affiche un message clair si elles manquent.
+
+## Connexion à Airflow
+
+- **Problème** : `airflow standalone` impose son propre gestionnaire de connexion. Le compte admin / admin était refusé (401).
+- **Choix** : lancer les quatre composants Airflow dans le même conteneur. Si l'un s'arrête, le conteneur s'arrête aussi.
+- **Alternative écartée** : garder `standalone` et chercher son mot de passe généré dans les journaux.
+- **Preuve** : connexion admin / admin réussie, les deux DAGs sont visibles et `training_pipeline` finit en succès.

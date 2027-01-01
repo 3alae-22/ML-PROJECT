@@ -72,7 +72,8 @@ services:
       bash -c "airflow db migrate &&
       (airflow users create --username admin --password admin --firstname Admin
       --lastname Admin --role Admin --email admin@example.com || true) &&
-      exec airflow standalone"
+      (airflow scheduler & airflow dag-processor & airflow triggerer &
+      airflow api-server & wait -n)"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
       interval: 30s
