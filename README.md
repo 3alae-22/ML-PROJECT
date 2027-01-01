@@ -77,10 +77,15 @@ docker compose -f docker/docker-compose.yaml run --rm dbt test
 
 ## Notebooks
 
-`notebooks/` garde l'exploration et les essais de l'ancienne version (prévision par jour, 14 modèles). Ils lisent d'anciennes tables et ne se relancent pas tels quels. Leurs résultats ne décrivent pas le modèle actuel.
+- `01_donnees.ipynb` : couverture, agrégations, choix de la taille des zones.
+- `02_exploration.ipynb` : volume, saison, concentration, intérêt du passé récent.
+- `03_modele.ipynb` : modèle face à la baseline, apport de chaque groupe de features.
+
+Ils sont enregistrés avec leurs résultats. Pour les relancer, démarrer les services puis ouvrir les fichiers avec l'environnement `.venv` créé par `uv sync`.
 
 ## Limites
 
+- Le score de validation est le meilleur de 72 réglages, il est donc un peu optimiste. Changer seulement la graine aléatoire le fait varier d'environ 1,5 point.
 - Les données de pêche arrivent avec 5 jours de retard. La carte montre la semaine suivante du vendredi au dimanche, et la semaine en cours du lundi au jeudi.
 - Les heures prévues servent à classer les zones. Le modèle apprend sur `log(1 + heures)` et sous-estime les volumes.
 - Le même test sert à comparer le champion à ses successeurs à chaque entraînement. À la longue, ce score devient optimiste.

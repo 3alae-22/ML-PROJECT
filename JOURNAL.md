@@ -100,3 +100,11 @@ Après `docker compose down` puis `up -d` :
 - **Choix** : lancer les quatre composants Airflow dans le même conteneur. Si l'un s'arrête, le conteneur s'arrête aussi.
 - **Alternative écartée** : garder `standalone` et chercher son mot de passe généré dans les journaux.
 - **Preuve** : connexion admin / admin réussie, les deux DAGs sont visibles et `training_pipeline` finit en succès.
+
+## Notebooks
+
+- **Problème** : les quatre anciens notebooks lisaient des tables supprimées et décrivaient les 14 modèles.
+- **Choix** : les remplacer par trois notebooks qui importent le code de `src/`, pour ne pas le dupliquer.
+- **Alternative écartée** : garder les anciens à côté. Ils restent dans l'historique git.
+- **Constat** : avec une seule graine, chaque groupe de features semblait utile. Avec 10 graines, seules les moyennes passées dépassent nettement le hasard.
+- **Preuve** : les trois notebooks s'exécutent du début à la fin sans erreur.

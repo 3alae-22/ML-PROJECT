@@ -16,7 +16,7 @@ docker/dbt/my_project/models/sources/ : staging -> marts
 src/build_features/, src/training/ : étapes Python
 app/ : application Streamlit
 dags/ : data_pipeline.py et training_pipeline.py
-notebooks/ : historique. Ne pas lire en entier (fichiers de plusieurs Mo) ni modifier.
+notebooks/ : données, exploration et modèle de la version hebdomadaire.
 
 Flux : raw_* -> stg_* -> mart_weekly_zone -> table_features -> predictions
 
