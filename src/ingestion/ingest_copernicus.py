@@ -32,8 +32,14 @@ def main(start=None, end=None):
     available = pd.Timestamp(open_copernicus().time.values[-1]).date()
     end = min(end, available) if end else available
 
+    # the source stores years in one chunk: read the whole gap once, insert by month
+    loaded = None
+
     def fetch_rows(first, last):
-        return to_rows(open_copernicus(str(first), str(last)).load())
+        nonlocal loaded
+        if loaded is None:
+            loaded = open_copernicus(str(first), str(end)).load()
+        return to_rows(loaded.sel(time=slice(str(first), str(last))))
 
     return ingest("raw_copernicus", DDL, COLUMNS, fetch_rows, start, end)
 
