@@ -1,100 +1,42 @@
-import psycopg2
-import time
-from copernicus_request import fetch_copernicus
+import pandas as pd
 
-YEARS = [
-    ("2021-10-01", "2021-12-31"),
-    ("2022-01-01", "2022-12-31"),
-    ("2023-01-01", "2023-12-31"),
-    ("2024-01-01", "2024-12-31"),
-    ("2025-01-01", "2025-12-31"),
-]
+from src.ingestion.common import ingest, run_cli, snap
+from src.ingestion.copernicus_request import open_copernicus
 
-def connect_to_db():
-    print("Connecting to PostgreSQL database...")
-    try:
-        conn = psycopg2.connect(
-            host="localhost",
-            port=5000,
-            dbname="db",
-            user="db_user",
-            password="db_password"
-        )
-        return conn
-    except psycopg2.Error as e:
-        print(f"Database connection failed: {e}")
-        raise
+DDL = """
+CREATE TABLE IF NOT EXISTS dev.raw_copernicus(
+    date DATE, lat FLOAT, lon FLOAT,
+    lat_grid FLOAT, lon_grid FLOAT,
+    sst FLOAT, salinity FLOAT,
+    current_u FLOAT, current_v FLOAT,
+    PRIMARY KEY (date, lat, lon)
+)"""
+COLUMNS = ["date", "lat", "lon", "lat_grid", "lon_grid", "sst", "salinity", "current_u", "current_v"]
 
-def create_table(conn):
-    print("Creating table if not exists...")
-    try:
-        with conn.cursor() as cursor:
-            cursor.execute("CREATE SCHEMA IF NOT EXISTS dev;")
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS dev.raw_copernicus(
-                    date DATE,
-                    lat FLOAT,
-                    lon FLOAT,
-                    lat_grid FLOAT,
-                    lon_grid FLOAT,
-                    sst FLOAT,
-                    salinity FLOAT,
-                    current_u FLOAT,
-                    current_v FLOAT,
-                    PRIMARY KEY (date, lat, lon)
-                );
-            """)
-        conn.commit()
-        print("Table created.")
-    except psycopg2.Error as e:
-        print(f"Failed to create table: {e}")
-        raise
 
-def snap(value, resolution=0.25):
-    return round(round(value / resolution) * resolution, 2)
+def to_rows(ds):
+    df = ds.isel(depth=0).to_dataframe().reset_index()
+    out = pd.DataFrame({
+        "date": df["time"].dt.date,
+        "lat": df["latitude"].astype(float).round(4),
+        "lon": df["longitude"].astype(float).round(4),
+        "lat_grid": df["latitude"].astype(float).map(snap),
+        "lon_grid": df["longitude"].astype(float).map(snap),
+    })
+    for source, target in [("thetao", "sst"), ("so", "salinity"), ("uo", "current_u"), ("vo", "current_v")]:
+        out[target] = df[source].astype(float)
+    return list(out[COLUMNS].itertuples(index=False, name=None))
 
-def insert_records(conn, ds):
-    try:
-        ds_loaded = ds.isel(depth=0).load()
-        rows = []
-        for t in ds_loaded.time.values:
-            date = str(t)[:10]
-            ds_t = ds_loaded.sel(time=t)
-            for lat in ds_loaded.latitude.values:
-                for lon in ds_loaded.longitude.values:
-                    point = ds_t.sel(latitude=lat, longitude=lon)
-                    rows.append((
-                        date,
-                        round(float(lat), 4),
-                        round(float(lon), 4),
-                        snap(float(lat)),
-                        snap(float(lon)),
-                        float(point["thetao"].values),
-                        float(point["so"].values),
-                        float(point["uo"].values),
-                        float(point["vo"].values),
-                    ))
-        with conn.cursor() as cursor:
-            cursor.executemany("""
-                INSERT INTO dev.raw_copernicus(
-                    date, lat, lon, lat_grid, lon_grid,
-                    sst, salinity, current_u, current_v
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (date, lat, lon) DO NOTHING;
-            """, rows)
-        conn.commit()
-        print(f"{len(rows)} rows")
-    except psycopg2.Error as e:
-        print(f"Error inserting data: {e}")
-        raise
+
+def main(start=None, end=None):
+    available = pd.Timestamp(open_copernicus().time.values[-1]).date()
+    end = min(end, available) if end else available
+
+    def fetch_rows(first, last):
+        return to_rows(open_copernicus(str(first), str(last)).load())
+
+    return ingest("raw_copernicus", DDL, COLUMNS, fetch_rows, start, end)
+
 
 if __name__ == "__main__":
-    conn=connect_to_db()
-    create_table(conn)
-    try:
-        for date_start, date_end in YEARS:
-            ds=fetch_copernicus(date_start, date_end)
-            insert_records(conn, ds)
-            time.sleep(3)
-    finally:
-        conn.close()
+    run_cli(main)

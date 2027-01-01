@@ -1,52 +1,36 @@
-import requests
-import numpy as np
-import time
 import os
+import time
+
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()
 
-API_KEY = os.getenv("API_KEY")
+URL = "https://gateway.api.globalfishingwatch.org/v3/4wings/report"
+DATASET = "public-global-fishing-effort"
+POLYGON = [[-15.0, 29.25], [-15.0, 36.0], [-9.25, 36.0], [-9.25, 29.25], [-15.0, 29.25]]
 
 
-def fetch_gfw(date_start, date_end):
-    url = "https://gateway.api.globalfishingwatch.org/v3/4wings/report"
+def fetch_gfw(date_start, date_end, retries=4):
     params = {
         "spatial-resolution": "HIGH",
         "temporal-resolution": "DAILY",
-        "group-by": "GEARTYPE",            
-        "datasets[0]": "public-global-fishing-effort:latest",
+        "group-by": "GEARTYPE",
+        "datasets[0]": f"{DATASET}:latest",
         "date-range": f"{date_start},{date_end}",
-        "format": "JSON"
+        "format": "JSON",
     }
-    body = {
-        "geojson": {
-            "type": "Polygon",
-            "coordinates": [[
-                [-15.0, 29.25],
-                [-15.0, 36.0],
-                [-9.25,  36.0],
-                [-9.25,  29.25],
-                [-15.0, 29.25]
-            ]]
-        }
-    }
-    try:
-        headers = {"Authorization": f"Bearer {API_KEY}"}
-        response = requests.post(url, params=params, json=body, headers=headers)
-        response.raise_for_status()
-        return response.json()
-    except requests.exceptions.RequestException as e:
-            print(f"Error: {e}")
-            return None
-
-if __name__ == "__main__":
-    YEARS = [
-        ("2023-01-01", "2023-12-31"),
-        ("2024-01-01", "2024-12-31"),
-        ("2025-01-01", "2025-12-31"),
-    ]
-
-    for date_start, date_end in YEARS:
-        data=fetch_gfw(date_start, date_end)
-        print(data)
+    body = {"geojson": {"type": "Polygon", "coordinates": [POLYGON]}}
+    headers = {"Authorization": f"Bearer {os.environ['API_KEY']}"}
+    for attempt in range(retries):
+        response = requests.post(URL, params=params, json=body, headers=headers, timeout=300)
+        if response.status_code not in (429, 502, 503, 504, 524):
+            break
+        time.sleep(15 * (attempt + 1))
+    response.raise_for_status()
+    records = []
+    for entry in response.json()["entries"]:
+        for name, values in entry.items():
+            if name.startswith(DATASET):
+                records.extend(values or [])
+    return records

@@ -49,8 +49,8 @@ Toujours comparer à la baseline : le top 10 de la semaine précédente.
 Métrique principale : part des heures de pêche réelles captée par le top 10 prédit.
 Problèmes connus
 [x] stg_fishing.sql : DISTINCT ON garde un seul point par cellule et perd les autres heures. Il faut agréger avec SUM(hours). is_fishing n'est pas touché.
-[ ] stg_copernicus.sql : même problème, il faut AVG.
-[ ] stg_* sont incrémentaux : lancer dbt run --full-refresh après correction.
+[x] stg_copernicus.sql : même problème, il faut AVG.
+[x] stg_* sont incrémentaux : lancer dbt run --full-refresh après correction.
 [ ] data_pipeline.py : l'étape de cleaning est absente et l'import de build_features est cassé.
 [ ] cleaning.py et build_features.py utilisent localhost:5000, inaccessible depuis un conteneur (db:5432).
 [ ] L'image Airflow n'a ni copernicusmarine, ni python-dotenv, ni le CLI Docker.
@@ -59,7 +59,7 @@ Problèmes connus
 [ ] Seuils réglés sur le jeu de test dans 04_training_exp2.ipynb.
 Plan
 [x] 0. État des lieux : conteneurs lancés, tables raw_* présentes, nombre de lignes et dates couvertes
-[ ] 1. Corriger les agrégations dans staging, comparer le total des heures à celui de raw_fishing
+[x] 1. Corriger les agrégations dans staging, comparer le total des heures à celui de raw_fishing
 [ ] 2. Mesurer la part de zones-semaines actives à 0,5°. Sous 0,10 environ, agrandir les zones. Puis créer mart_weekly_zone
 [ ] 3. Mesurer la baseline sur validation et test
 [ ] 4. Entraîner un seul XGBoost, le suivre dans MLflow, le comparer à la baseline
