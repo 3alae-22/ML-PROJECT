@@ -68,13 +68,13 @@ Plan
 [x] 6. Application Streamlit : carte et top 10 des zones
 [x] 7. Tests pytest et tests dbt, README, suppression du code devenu inutile
 Projet terminé quand
-[ ] docker compose up -d démarre tous les services sans erreur
-[ ] dbt run et dbt test passent
-[ ] data_pipeline et training_pipeline finissent en succès dans Airflow
-[ ] Le modèle est dans MLflow, se recharge et prédit
-[ ] Streamlit affiche la carte des 10 zones
-[ ] pytest passe, dont un test anti-fuite temporelle
-[ ] Le README permet de tout relancer et compare modèle et baseline
+[x] docker compose up -d démarre tous les services sans erreur
+[x] dbt run et dbt test passent
+[x] data_pipeline et training_pipeline finissent en succès dans Airflow
+[x] Le modèle est dans MLflow, se recharge et prédit
+[x] Streamlit affiche la carte des 10 zones
+[x] pytest passe, dont un test anti-fuite temporelle
+[x] Le README permet de tout relancer et compare modèle et baseline
 Sécurité
 Ne jamais lire ni afficher les fichiers .env.
 Ne jamais supprimer ni modifier les tables raw_*. Les tables dérivées (stg_*, int_*, mrt_*, mart_*, table_*) peuvent être reconstruites.

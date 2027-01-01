@@ -74,3 +74,13 @@ Copernicus vérifié sur les mêmes 7 jours : `stg_copernicus.sst` est égal à 
 
 - **Supprimé** : `cleaning.py`, `int_*`, `mrt_table`, `stg_openmeteo_weather`, `main.py`. Le nettoyage n'a plus d'objet : la moyenne ignore les valeurs manquantes et XGBoost accepte celles qui restent.
 - **Preuve** : 7 tests pytest et 6 tests dbt passent. En remplaçant volontairement `shift(1)` par `shift(0)`, le test anti-fuite échoue comme prévu.
+
+## Vérification finale (1er janvier 2027)
+
+Après `docker compose down` puis `up -d` :
+
+- les cinq services démarrent sans erreur en 46 s, `dbt_container` finit avec le code 0 ;
+- `dbt run` : 3 modèles sur 3, `dbt test` : 6 sur 6, `pytest` : 7 sur 7 ;
+- `data_pipeline` et `training_pipeline` finissent en succès une nouvelle fois ;
+- le second modèle fait jeu égal (0,6772) et n'est pas promu : la version 1 reste championne ;
+- Streamlit affiche les 10 zones.

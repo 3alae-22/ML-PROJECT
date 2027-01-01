@@ -22,13 +22,11 @@ uv run python -m src.ingestion.ingest_copernicus
 docker compose -f docker/docker-compose.yaml up -d
 ```
 
-4. Lancer les deux pipelines, dans cet ordre, depuis Airflow ou en ligne de commande :
+4. Activer les deux pipelines. Chacun démarre aussitôt ; attendre la fin du premier (environ 5 minutes) avant d’activer le second :
 
 ```powershell
 docker exec airflow airflow dags unpause data_pipeline
-docker exec airflow airflow dags trigger data_pipeline
 docker exec airflow airflow dags unpause training_pipeline
-docker exec airflow airflow dags trigger training_pipeline
 ```
 
 | Service | Adresse |
