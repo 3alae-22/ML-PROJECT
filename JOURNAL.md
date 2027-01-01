@@ -39,3 +39,38 @@ Copernicus vérifié sur les mêmes 7 jours : `stg_copernicus.sst` est égal à 
 
 - **Choix** : validation et test d'un an chacun, pour couvrir toutes les saisons. Métrique : heures réelles dans le top 10 prédit, divisées par les heures totales de la période.
 - **Mesure** (top 10 de la semaine précédente) : validation 0,6166, test 0,6477. Un top 10 parfait ferait 0,8563 et 0,8853.
+
+## Données historiques
+
+- **Choix** (validé par l'utilisateur) : télécharger la pêche et Copernicus depuis octobre 2021. La météo reste hors du modèle.
+- **Piège rencontré** : Copernicus range ses données par blocs de 2081 jours. Une requête par mois relisait les mêmes blocs à chaque fois. On lit maintenant toute la période manquante une fois, puis on insère par mois.
+- **Preuve** : 1881 jours et 11 259 666 lignes dans `raw_copernicus`.
+- **Limite** : une trentaine de jours n'ont aucune pêche dans l'API. Ils restent absents de `raw_fishing` et sont redemandés à chaque exécution (16 petites requêtes).
+
+## Étape 4 : modèle
+
+- **Problème** : 14 modèles à maintenir, seuils réglés sur le test.
+- **Choix** : un XGBoost qui prédit `log(1 + heures)` par zone. Le classement ne demande aucun seuil. 12 combinaisons testées sur la validation, réentraînement sur train + validation, puis mesure sur le test.
+- **Fuite évitée** : Copernicus paraît avec environ 5 semaines de retard. Utiliser la semaine précédente aurait été impossible en conditions réelles, d'où un décalage de 6 semaines.
+- **Alternative écartée** : garder les deux étages (classification puis régression).
+- **Preuve** : test 0,6772 contre 0,6477 pour la baseline. Rechargé depuis MLflow, le modèle redonne 0,6772. Gain de 0,0295, intervalle à 95 % de 0,001 à 0,058.
+- **Constat** : l'océan n'aide pas sur la validation (0,6683 avec, 0,6685 sans). Variables gardées car la source est intégrée, mais elles pourraient partir.
+
+## Étape 5 : DAGs
+
+- **Problème** : imports cassés, adresses `localhost`, paquets manquants, `docker exec` impossible depuis Airflow, champion toujours remplacé.
+- **Choix** : les DAGs appellent le code de `src/`. dbt est installé dans l'image Airflow, dans son propre environnement. `promote` compare le nouveau modèle au champion sur les mêmes semaines, et à la baseline s'il n'y a pas de champion.
+- **Alternative écartée** : monter le socket Docker dans Airflow, ce qui donnerait au conteneur le contrôle de la machine.
+- **Simplification du compose** : un seul conteneur Airflow (`standalone`) remplace les cinq précédents.
+- **Problème rencontré** : une panne DNS a fait échouer `extract_gfw` une fois. L'appel réessaie maintenant sur une erreur de connexion.
+- **Preuve** : `data_pipeline` et `training_pipeline` finissent en succès. Version 1 promue.
+
+## Étape 6 : application
+
+- **Choix** : Streamlit lit seulement `dev.predictions`, écrite par les pipelines. L'image n'a besoin ni de MLflow ni de XGBoost.
+- **Preuve** : page ouverte dans un navigateur, 10 zones sur la carte et dans le tableau.
+
+## Étape 7 : tests et nettoyage
+
+- **Supprimé** : `cleaning.py`, `int_*`, `mrt_table`, `stg_openmeteo_weather`, `main.py`. Le nettoyage n'a plus d'objet : la moyenne ignore les valeurs manquantes et XGBoost accepte celles qui restent.
+- **Preuve** : 7 tests pytest et 6 tests dbt passent. En remplaçant volontairement `shift(1)` par `shift(0)`, le test anti-fuite échoue comme prévu.

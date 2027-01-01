@@ -12,12 +12,13 @@ Python 3.12 (uv), PostgreSQL 14, dbt, Airflow 3.2, MLflow 3.10, XGBoost, Docker 
 
 Organisation
 src/ingestion/ : appels API (GFW, Copernicus Marine, Open-Meteo) et chargement dans dev.raw_*
-docker/dbt/my_project/models/sources/ : staging -> intermediate -> marts
-src/cleaning/, src/build_features/, src/training/ : étapes Python
+docker/dbt/my_project/models/sources/ : staging -> marts
+src/build_features/, src/training/ : étapes Python
+app/ : application Streamlit
 dags/ : data_pipeline.py et training_pipeline.py
 notebooks/ : historique. Ne pas lire en entier (fichiers de plusieurs Mo) ni modifier.
 
-Flux : raw_* -> stg_* -> int_grid_spine -> int_features -> mrt_table -> table_clean -> table_features
+Flux : raw_* -> stg_* -> mart_weekly_zone -> table_features -> predictions
 
 Méthode de travail : autonome
 
@@ -51,21 +52,21 @@ Problèmes connus
 [x] stg_fishing.sql : DISTINCT ON garde un seul point par cellule et perd les autres heures. Il faut agréger avec SUM(hours). is_fishing n'est pas touché.
 [x] stg_copernicus.sql : même problème, il faut AVG.
 [x] stg_* sont incrémentaux : lancer dbt run --full-refresh après correction.
-[ ] data_pipeline.py : l'étape de cleaning est absente et l'import de build_features est cassé.
-[ ] cleaning.py et build_features.py utilisent localhost:5000, inaccessible depuis un conteneur (db:5432).
-[ ] L'image Airflow n'a ni copernicusmarine, ni python-dotenv, ni le CLI Docker.
-[ ] TwoStageModel.predict plante : .values avec geartype en texte.
-[ ] Le champion MLflow est toujours la dernière version, sans comparaison.
-[ ] Seuils réglés sur le jeu de test dans 04_training_exp2.ipynb.
+[x] data_pipeline.py : l'étape de cleaning est absente et l'import de build_features est cassé.
+[x] cleaning.py et build_features.py utilisent localhost:5000, inaccessible depuis un conteneur (db:5432).
+[x] L'image Airflow n'a ni copernicusmarine, ni python-dotenv, ni le CLI Docker.
+[x] TwoStageModel.predict plante : .values avec geartype en texte.
+[x] Le champion MLflow est toujours la dernière version, sans comparaison.
+[x] Seuils réglés sur le jeu de test dans 04_training_exp2.ipynb.
 Plan
 [x] 0. État des lieux : conteneurs lancés, tables raw_* présentes, nombre de lignes et dates couvertes
 [x] 1. Corriger les agrégations dans staging, comparer le total des heures à celui de raw_fishing
 [x] 2. Mesurer la part de zones-semaines actives à 0,5°. Sous 0,10 environ, agrandir les zones. Puis créer mart_weekly_zone
 [x] 3. Mesurer la baseline sur validation et test
-[ ] 4. Entraîner un seul XGBoost, le suivre dans MLflow, le comparer à la baseline
-[ ] 5. Réparer les DAGs, promouvoir seulement si le modèle bat le champion
-[ ] 6. Application Streamlit : carte et top 10 des zones
-[ ] 7. Tests pytest et tests dbt, README, suppression du code devenu inutile
+[x] 4. Entraîner un seul XGBoost, le suivre dans MLflow, le comparer à la baseline
+[x] 5. Réparer les DAGs, promouvoir seulement si le modèle bat le champion
+[x] 6. Application Streamlit : carte et top 10 des zones
+[x] 7. Tests pytest et tests dbt, README, suppression du code devenu inutile
 Projet terminé quand
 [ ] docker compose up -d démarre tous les services sans erreur
 [ ] dbt run et dbt test passent

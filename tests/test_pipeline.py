@@ -1,0 +1,85 @@
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.build_features.build_features import FEATURES, OCEAN, OCEAN_LAG, make_features
+from src.db import group_dates
+from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, split_weeks, top_share
+from src.training.promote import should_promote
+
+WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
+
+
+@pytest.fixture
+def mart():
+    rng = np.random.default_rng(0)
+    rows = [
+        {"week": w, "zone_lat": lat, "zone_lon": lon, "fishing_hours": rng.exponential(10),
+         **{c: rng.normal() for c in OCEAN}}
+        for w in WEEKS for lat in (30.125, 30.625, 31.125) for lon in (-10.875, -10.375)
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_features_do_not_use_current_or_future_weeks(mart):
+    cut = WEEKS[80]
+    changed = mart.copy()
+    changed.loc[changed["week"] >= cut, ["fishing_hours", *OCEAN]] = 9999.0
+    before, after = make_features(mart), make_features(changed)
+    for frame in (before, after):
+        frame.drop(frame[frame["week"] > cut].index, inplace=True)
+    pd.testing.assert_frame_equal(before[FEATURES], after[FEATURES])
+
+
+def test_ocean_features_respect_publication_delay(mart):
+    cut = WEEKS[80]
+    changed = mart.copy()
+    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=OCEAN_LAG), OCEAN] = 9999.0
+    before, after = make_features(mart), make_features(changed)
+    pd.testing.assert_frame_equal(
+        before.loc[before["week"] == cut, FEATURES], after.loc[after["week"] == cut, FEATURES]
+    )
+
+
+def test_next_week_is_added_without_target(mart):
+    out = make_features(mart)
+    last = out[out["week"] == out["week"].max()]
+    assert last["week"].iloc[0] == WEEKS[-1] + pd.Timedelta(weeks=1)
+    assert last["fishing_hours"].isna().all()
+    previous = mart[mart["week"] == WEEKS[-1]].sort_values(["zone_lat", "zone_lon"])
+    np.testing.assert_allclose(last["hours_lag_1"], previous["fishing_hours"])
+
+
+def test_split_is_chronological(mart):
+    train, valid, test = split_weeks(make_features(mart))
+    assert train["week"].max() < valid["week"].min()
+    assert valid["week"].max() < test["week"].min()
+    assert (valid["week"].nunique(), test["week"].nunique()) == (VALID_WEEKS, TEST_WEEKS)
+
+
+def test_top_share():
+    df = pd.DataFrame({
+        "week": WEEKS[0], "zone_lat": [1, 2, 3], "zone_lon": 0,
+        "fishing_hours": [60.0, 30.0, 10.0], "hours_lag_1": [0.0, 5.0, 1.0],
+    })
+    assert top_share(df, df["fishing_hours"], n=1) == pytest.approx(0.6)
+    assert top_share(df, df["hours_lag_1"], n=1) == pytest.approx(0.3)
+    assert baseline_share(df) == pytest.approx(1.0)
+
+
+def test_group_dates_finds_gaps():
+    days = [date(2025, 1, d) for d in (1, 2, 3, 7, 8)]
+    assert group_dates(days, 2) == [
+        (date(2025, 1, 1), date(2025, 1, 2)),
+        (date(2025, 1, 3), date(2025, 1, 3)),
+        (date(2025, 1, 7), date(2025, 1, 8)),
+    ]
+
+
+def test_promotion_rule():
+    assert should_promote(0.7, None, 0.6)
+    assert not should_promote(0.5, None, 0.6)
+    assert should_promote(0.71, 0.7, 0.6)
+    assert not should_promote(0.7, 0.7, 0.6)

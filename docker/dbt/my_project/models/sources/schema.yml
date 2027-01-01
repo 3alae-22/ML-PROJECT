@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: mart_weekly_zone
+    columns:
+      - name: week
+        tests: [not_null]
+      - name: zone_lat
+        tests: [not_null]
+      - name: zone_lon
+        tests: [not_null]
+      - name: fishing_hours
+        tests: [not_null]
