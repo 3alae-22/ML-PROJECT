@@ -75,6 +75,10 @@ uv run pytest
 docker compose -f docker/docker-compose.yaml run --rm dbt test
 ```
 
+## Notebooks
+
+`notebooks/` garde l'exploration et les essais de l'ancienne version (prévision par jour, 14 modèles). Ils lisent d'anciennes tables et ne se relancent pas tels quels. Leurs résultats ne décrivent pas le modèle actuel.
+
 ## Limites
 
 - Les données de pêche arrivent avec 5 jours de retard. La carte montre la semaine suivante du vendredi au dimanche, et la semaine en cours du lundi au jeudi.

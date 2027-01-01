@@ -1,15 +1,12 @@
-Welcome to your new dbt project!
+# Projet dbt
 
-### Using the starter project
+- `staging/` : `stg_fishing` (somme des heures) et `stg_copernicus` (moyennes), par jour et cellule de 0,25°.
+- `marts/` : `mart_weekly_zone`, une ligne par semaine et zone de 0,5°.
+- `tests/` : total des heures conservé, et une seule ligne par semaine et zone.
 
-Try running the following commands:
-- dbt run
-- dbt test
+Commandes à lancer depuis la racine du dépôt :
 
-
-### Resources:
-- Learn more about dbt [in the docs](https://docs.getdbt.com/docs/introduction)
-- Check out [Discourse](https://discourse.getdbt.com/) for commonly asked questions and answers
-- Join the [chat](https://community.getdbt.com/) on Slack for live discussions and support
-- Find [dbt events](https://events.getdbt.com) near you
-- Check out [the blog](https://blog.getdbt.com/) for the latest news on dbt's development and best practices
+```powershell
+docker compose -f docker/docker-compose.yaml run --rm dbt run
+docker compose -f docker/docker-compose.yaml run --rm dbt test
+```
