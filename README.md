@@ -53,18 +53,20 @@ uv run python -m src.ingestion.ingest_fishing_data --start 2025-12-01 --end 2025
 
 ## Résultats
 
-Part des heures de pêche réelles captée par les 10 zones prédites. Exécution du 1er janvier 2027, modèle version 1.
+Part des heures de pêche réelles captée par les 10 zones prédites, deux semaines après la dernière semaine de données complète. Exécution du 1er janvier 2027, modèle `fishing_weekly_zones_h2` version 1.
 
 | Période | Modèle | Baseline | Top 10 parfait |
 | --- | --- | --- | --- |
-| Validation (30/12/2024 au 28/12/2025) | 67,1 % | 61,7 % | 85,6 % |
-| Test (29/12/2025 au 27/12/2026) | 67,7 % | 64,8 % | 88,5 % |
+| Validation (30/12/2024 au 28/12/2025) | 63,8 % | 56,1 % | 85,6 % |
+| Test (29/12/2025 au 27/12/2026) | 63,8 % | 55,7 % | 88,5 % |
 
-La baseline reprend le top 10 de la semaine précédente.
+La baseline reprend le top 10 de la dernière semaine connue au moment de prédire, donc deux semaines avant la semaine visée.
 
-Sur le test, le modèle gagne 3,0 points (intervalle à 95 % par bootstrap sur les semaines : 0,1 à 5,8). Il fait mieux 33 semaines sur 52, moins bien 18 fois. Le gain est réel mais modeste, et sa borne basse est proche de zéro.
+Sur le test, le modèle gagne 8,1 points (intervalle à 95 % par bootstrap sur les semaines : 4,5 à 11,9). Il fait mieux 38 semaines sur 52, moins bien 14 fois.
 
-Sur la validation, les variables océan n'améliorent pas le score : 66,8 % avec, 66,9 % sans.
+À titre de repère, le top 10 de la semaine juste avant la semaine visée ferait 64,8 %, un peu mieux que le modèle. Cette semaine n'est pas encore publiée quand on prédit : elle ne peut pas servir en pratique.
+
+Une première version prédisait une semaine après les données : 67,7 % contre 64,8 % sur le test. Elle a été remplacée car elle visait une semaine déjà commencée. Le test a donc été consulté pour deux versions, sans servir à aucun réglage.
 
 ## Tests
 
@@ -75,9 +77,9 @@ docker compose -f docker/docker-compose.yaml run --rm dbt test
 
 ## Limites
 
-- Les données de pêche arrivent avec 5 jours de retard. La semaine prédite est celle qui suit la dernière semaine complète : en pratique, souvent la semaine en cours.
+- Les données de pêche arrivent avec 5 jours de retard. La carte montre la semaine suivante du vendredi au dimanche, et la semaine en cours du lundi au jeudi.
 - Les heures prévues servent à classer les zones. Le modèle apprend sur `log(1 + heures)` et sous-estime les volumes.
 - Le même test sert à comparer le champion à ses successeurs à chaque entraînement. À la longue, ce score devient optimiste.
-- Copernicus est publié avec environ 5 semaines de retard. Le modèle n'utilise donc que des valeurs vieilles de 6 semaines.
+- Copernicus est publié avec environ 5 semaines de retard. Le modèle n'utilise donc que des valeurs vieilles de 7 semaines.
 - La météo n'entre pas dans le modèle. Le script `src/ingestion/ingest_weather.py` fonctionne, mais l'historique n'a pas été téléchargé.
 - Les heures de pêche viennent des navires visibles par Global Fishing Watch. Les bateaux sans AIS n'apparaissent pas.

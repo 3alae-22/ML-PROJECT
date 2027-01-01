@@ -5,24 +5,28 @@ from src.db import get_engine
 
 KEYS = ["zone_lat", "zone_lon"]
 OCEAN = ["sst", "salinity", "current_u", "current_v"]
+# weeks between the last complete week of data and the predicted week
+HORIZON = 2
 # Copernicus is published about 5 weeks late
-OCEAN_LAG = 6
-LAGS = [1, 2, 3, 4, 8, 52]
+OCEAN_LAG = 7
+LAGS = [HORIZON, 3, 4, 5, 8, 52]
+LAST_KNOWN = f"hours_lag_{HORIZON}"
+NEIGHBOURS = f"neighbour_hours_lag_{HORIZON}"
 WINDOWS = [4, 12, 52]
 
 
 def make_features(df):
-    """Add one row per zone for the next week, then features known before each week."""
+    """Add the weeks to predict, then features known HORIZON weeks before each week."""
     df = df.copy()
     df["week"] = pd.to_datetime(df["week"])
-    next_week = df[df["week"] == df["week"].max()][["week", *KEYS]].copy()
-    next_week["week"] += pd.Timedelta(weeks=1)
-    df = pd.concat([df, next_week]).sort_values([*KEYS, "week"]).reset_index(drop=True)
+    last = df.loc[df["week"] == df["week"].max(), ["week", *KEYS]]
+    future = [last.assign(week=last["week"] + pd.Timedelta(weeks=i)) for i in range(1, HORIZON + 1)]
+    df = pd.concat([df, *future]).sort_values([*KEYS, "week"]).reset_index(drop=True)
 
     hours = df.groupby(KEYS)["fishing_hours"]
     for lag in LAGS:
         df[f"hours_lag_{lag}"] = hours.shift(lag)
-    previous = hours.shift(1)
+    previous = hours.shift(HORIZON)
     zones = [df[k] for k in KEYS]
     for window in WINDOWS:
         df[f"hours_mean_{window}"] = previous.groupby(zones).transform(
@@ -32,8 +36,8 @@ def make_features(df):
         lambda s: s.rolling(12, min_periods=1).mean()
     )
 
-    # hours of the 8 surrounding zones last week
-    grid = df.pivot(index="week", columns=KEYS, values="hours_lag_1")
+    # hours of the 8 surrounding zones in the last known week
+    grid = df.pivot(index="week", columns=KEYS, values=LAST_KNOWN)
     neighbours = pd.DataFrame(0.0, index=grid.index, columns=grid.columns)
     for lat, lon in grid.columns:
         around = [
@@ -42,7 +46,7 @@ def make_features(df):
             if (i, j) != (0, 0) and (lat + i * 0.5, lon + j * 0.5) in grid.columns
         ]
         neighbours[(lat, lon)] = grid[around].sum(axis=1)
-    df["neighbour_hours_lag_1"] = neighbours.stack(KEYS, future_stack=True).reindex(
+    df[NEIGHBOURS] = neighbours.stack(KEYS, future_stack=True).reindex(
         pd.MultiIndex.from_frame(df[["week", *KEYS]])
     ).to_numpy()
 
@@ -59,7 +63,7 @@ FEATURES = [
     *KEYS, "season_sin", "season_cos",
     *[f"hours_lag_{lag}" for lag in LAGS],
     *[f"hours_mean_{w}" for w in WINDOWS],
-    "active_mean_12", "neighbour_hours_lag_1",
+    "active_mean_12", NEIGHBOURS,
     *[f"{c}_lag_{OCEAN_LAG}" for c in OCEAN],
 ]
 
@@ -68,7 +72,7 @@ def build_features():
     engine = get_engine()
     df = make_features(pd.read_sql_table("mart_weekly_zone", engine, schema="dev"))
     df.to_sql("table_features", engine, schema="dev", if_exists="replace", index=False)
-    print(f"table_features: {df.shape}, next week {df['week'].max().date()}")
+    print(f"table_features: {df.shape}, predicted week {df['week'].max().date()}")
 
 
 if __name__ == "__main__":

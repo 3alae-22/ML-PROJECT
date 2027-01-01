@@ -11,13 +11,17 @@ st.set_page_config(page_title="Zones de pêche", layout="wide")
 
 @st.cache_data(ttl=300)
 def load():
-    return pd.read_sql("SELECT * FROM dev.predictions ORDER BY rank", get_engine())
+    query = """
+        SELECT week, zone_lat, zone_lon, last_known_hours, predicted_hours, rank, model_version
+        FROM dev.predictions ORDER BY rank
+    """
+    return pd.read_sql(query, get_engine())
 
 
 try:
     data = load()
 except Exception:
-    st.error("Aucune prédiction en base. Lance training_pipeline dans Airflow.")
+    st.error("Prédictions absentes ou dans un ancien format. Lance training_pipeline dans Airflow.")
     st.stop()
 
 week = pd.to_datetime(data["week"].iloc[0])
@@ -54,9 +58,9 @@ with left:
 with right:
     st.subheader("Top 10")
     st.dataframe(
-        top[["rank", "zone_lat", "zone_lon", "predicted_hours", "hours_lag_1"]].rename(columns={
+        top[["rank", "zone_lat", "zone_lon", "predicted_hours", "last_known_hours"]].rename(columns={
             "rank": "Rang", "zone_lat": "Latitude", "zone_lon": "Longitude",
-            "predicted_hours": "Heures prévues", "hours_lag_1": "Semaine préc.",
-        }).round({"Heures prévues": 1, "Semaine préc.": 1}),
+            "predicted_hours": "Heures prévues", "last_known_hours": "Dernière connue",
+        }).round({"Heures prévues": 1, "Dernière connue": 1}),
         hide_index=True,
     )

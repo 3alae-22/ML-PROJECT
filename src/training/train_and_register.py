@@ -6,11 +6,11 @@ import numpy as np
 import pandas as pd
 from xgboost import XGBRegressor
 
-from src.build_features.build_features import FEATURES
+from src.build_features.build_features import FEATURES, HORIZON
 from src.db import get_engine
 from src.training.evaluate import baseline_share, split_weeks, top_share
 
-MODEL_NAME = "fishing_weekly_zones"
+MODEL_NAME = f"fishing_weekly_zones_h{HORIZON}"
 EXPERIMENT = "weekly_zones"
 TREES = [50, 100, 200, 300, 400, 600]
 GRID = {
@@ -63,6 +63,7 @@ def train_and_register():
     with mlflow.start_run():
         mlflow.log_params({
             **FIXED, **params,
+            "horizon_weeks": HORIZON,
             "test_start": test["week"].min().date(),
             "test_end": test["week"].max().date(),
         })

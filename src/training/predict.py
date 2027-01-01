@@ -3,13 +3,13 @@ import numpy as np
 import pandas as pd
 from mlflow.exceptions import MlflowException
 
-from src.build_features.build_features import FEATURES
+from src.build_features.build_features import FEATURES, LAST_KNOWN
 from src.db import get_engine
 from src.training.train_and_register import MODEL_NAME, set_tracking
 
 
 def predict():
-    """Rank every zone for the next week and save it to dev.predictions."""
+    """Rank every zone for the latest predictable week and save it to dev.predictions."""
     set_tracking()
     engine = get_engine()
     df = pd.read_sql_table("table_features", engine, schema="dev")
@@ -20,7 +20,7 @@ def predict():
         print("No champion model yet, nothing to predict")
         return None
     model = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version}")
-    out = df[["week", "zone_lat", "zone_lon", "hours_lag_1"]].copy()
+    out = df[["week", "zone_lat", "zone_lon", LAST_KNOWN]].rename(columns={LAST_KNOWN: "last_known_hours"})
     out["predicted_hours"] = np.expm1(model.predict(df[FEATURES])).clip(min=0)
     out = out.sort_values("predicted_hours", ascending=False).reset_index(drop=True)
     out["rank"] = out.index + 1

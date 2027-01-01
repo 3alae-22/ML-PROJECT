@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.build_features.build_features import FEATURES, OCEAN, OCEAN_LAG, make_features
+from src.build_features.build_features import FEATURES, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG, make_features
 from src.db import group_dates
 from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, split_weeks, top_share
 from src.training.promote import should_promote
@@ -23,10 +23,10 @@ def mart():
     return pd.DataFrame(rows)
 
 
-def test_features_do_not_use_current_or_future_weeks(mart):
+def test_features_only_use_weeks_known_at_prediction_time(mart):
     cut = WEEKS[80]
     changed = mart.copy()
-    changed.loc[changed["week"] >= cut, ["fishing_hours", *OCEAN]] = 9999.0
+    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *OCEAN]] = 9999.0
     before, after = make_features(mart), make_features(changed)
     for frame in (before, after):
         frame.drop(frame[frame["week"] > cut].index, inplace=True)
@@ -43,13 +43,13 @@ def test_ocean_features_respect_publication_delay(mart):
     )
 
 
-def test_next_week_is_added_without_target(mart):
+def test_predicted_week_is_added_without_target(mart):
     out = make_features(mart)
     last = out[out["week"] == out["week"].max()]
-    assert last["week"].iloc[0] == WEEKS[-1] + pd.Timedelta(weeks=1)
+    assert last["week"].iloc[0] == WEEKS[-1] + pd.Timedelta(weeks=HORIZON)
     assert last["fishing_hours"].isna().all()
     previous = mart[mart["week"] == WEEKS[-1]].sort_values(["zone_lat", "zone_lon"])
-    np.testing.assert_allclose(last["hours_lag_1"], previous["fishing_hours"])
+    np.testing.assert_allclose(last[LAST_KNOWN], previous["fishing_hours"])
 
 
 def test_split_is_chronological(mart):
@@ -62,10 +62,10 @@ def test_split_is_chronological(mart):
 def test_top_share():
     df = pd.DataFrame({
         "week": WEEKS[0], "zone_lat": [1, 2, 3], "zone_lon": 0,
-        "fishing_hours": [60.0, 30.0, 10.0], "hours_lag_1": [0.0, 5.0, 1.0],
+        "fishing_hours": [60.0, 30.0, 10.0], LAST_KNOWN: [0.0, 5.0, 1.0],
     })
     assert top_share(df, df["fishing_hours"], n=1) == pytest.approx(0.6)
-    assert top_share(df, df["hours_lag_1"], n=1) == pytest.approx(0.3)
+    assert top_share(df, df[LAST_KNOWN], n=1) == pytest.approx(0.3)
     assert baseline_share(df) == pytest.approx(1.0)
 
 

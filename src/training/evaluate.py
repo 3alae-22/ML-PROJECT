@@ -1,5 +1,7 @@
 import pandas as pd
 
+from src.build_features.build_features import LAST_KNOWN
+
 TOP_N = 10
 VALID_WEEKS = 52
 TEST_WEEKS = 52
@@ -33,7 +35,8 @@ def top_share(df, score, n=TOP_N):
 
 
 def baseline_share(df):
-    return top_share(df, df["hours_lag_1"])
+    """Top n of the last week known at prediction time."""
+    return top_share(df, df[LAST_KNOWN])
 
 
 if __name__ == "__main__":

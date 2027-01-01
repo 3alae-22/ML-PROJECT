@@ -84,3 +84,12 @@ Après `docker compose down` puis `up -d` :
 - `data_pipeline` et `training_pipeline` finissent en succès une nouvelle fois ;
 - le second modèle fait jeu égal (0,6772) et n'est pas promu : la version 1 reste championne ;
 - Streamlit affiche les 10 zones.
+
+## Prédire la semaine suivante
+
+- **Problème** : avec 5 jours de retard sur la pêche, la semaine prédite avait déjà commencé.
+- **Choix** : `HORIZON = 2`. Toutes les features, et la baseline, s'arrêtent deux semaines avant la semaine visée. Copernicus passe à 7 semaines de décalage. Le modèle est enregistré sous un nouveau nom, car ses scores ne se comparent pas à ceux de l'ancien.
+- **Alternative écartée** : garder l'ancien modèle et l'appliquer une semaine plus loin. Il aurait reçu des données différentes de celles de son entraînement.
+- **Preuve** : test 0,6379 contre 0,5570 pour la baseline, gain de 0,0809, intervalle à 95 % de 0,045 à 0,119. 7 tests passent, et le test anti-fuite échoue bien si l'on remet un décalage d'une semaine.
+- **Limite** : la semaine juste avant la cible donnerait 0,6477, mais elle n'est pas disponible à temps.
+- **Problème rencontré** : l'application lisait la nouvelle colonne avant que `predictions` soit réécrite (`KeyError`). Elle demande maintenant ses colonnes dans la requête SQL et affiche un message clair si elles manquent.
