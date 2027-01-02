@@ -261,4 +261,4 @@ notebooks/plots/*
 # Model artifacts
 *.pkl
 *.joblib
-docker/mlflow/artifacts/1/
+docker/mlflow/artifacts/
