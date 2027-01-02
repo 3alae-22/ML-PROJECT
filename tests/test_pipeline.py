@@ -5,7 +5,10 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from src.build_features.build_features import FEATURES, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG, make_features
+from src.build_features.build_features import (
+    BASE_FEATURES, GEAR_FEATURES, GEARS, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG,
+    make_features,
+)
 from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
@@ -13,6 +16,7 @@ from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
+FEATURES = BASE_FEATURES + GEAR_FEATURES
 
 
 @pytest.fixture
@@ -20,7 +24,7 @@ def mart():
     rng = np.random.default_rng(0)
     rows = [
         {"week": w, "zone_lat": lat, "zone_lon": lon, "fishing_hours": rng.exponential(10),
-         **{c: rng.normal() for c in OCEAN}}
+         **{c: rng.exponential(3) for c in GEARS}, **{c: rng.normal() for c in OCEAN}}
         for w in WEEKS for lat in (30.125, 30.625, 31.125) for lon in (-10.875, -10.375)
     ]
     return pd.DataFrame(rows)
@@ -56,7 +60,7 @@ def test_copernicus_rows_drop_land_and_outside_points():
 def test_features_only_use_weeks_known_at_prediction_time(mart):
     cut = WEEKS[80]
     changed = mart.copy()
-    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *OCEAN]] = 9999.0
+    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *GEARS, *OCEAN]] = 9999.0
     before, after = make_features(mart), make_features(changed)
     for frame in (before, after):
         frame.drop(frame[frame["week"] > cut].index, inplace=True)

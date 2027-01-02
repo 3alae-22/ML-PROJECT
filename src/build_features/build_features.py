@@ -4,6 +4,7 @@ import pandas as pd
 from src.db import get_engine
 
 KEYS = ["zone_lat", "zone_lon"]
+GEARS = ["seiner_hours", "trawler_hours", "other_hours"]
 OCEAN = ["sst", "salinity", "current_u", "current_v"]
 # weeks between the last complete week of data and the predicted week
 HORIZON = 2
@@ -13,6 +14,7 @@ LAGS = [HORIZON, 3, 4, 5, 8, 52]
 LAST_KNOWN = f"hours_lag_{HORIZON}"
 NEIGHBOURS = f"neighbour_hours_lag_{HORIZON}"
 WINDOWS = [4, 12, 52]
+GEAR_LAGS = [HORIZON, 3, 4]
 
 
 def make_features(df):
@@ -26,6 +28,9 @@ def make_features(df):
     hours = df.groupby(KEYS)["fishing_hours"]
     for lag in LAGS:
         df[f"hours_lag_{lag}"] = hours.shift(lag)
+    for gear in GEARS:
+        for lag in GEAR_LAGS:
+            df[f"{gear}_lag_{lag}"] = df.groupby(KEYS)[gear].shift(lag)
     previous = hours.shift(HORIZON)
     zones = [df[k] for k in KEYS]
     for window in WINDOWS:
@@ -56,16 +61,18 @@ def make_features(df):
     angle = 2 * np.pi * df["week"].dt.dayofyear / 365.25
     df["season_sin"] = np.sin(angle)
     df["season_cos"] = np.cos(angle)
-    return df.drop(columns=OCEAN).sort_values(["week", *KEYS]).reset_index(drop=True)
+    return df.drop(columns=[*OCEAN, *GEARS]).sort_values(["week", *KEYS]).reset_index(drop=True)
 
 
-FEATURES = [
+BASE_FEATURES = [
     *KEYS, "season_sin", "season_cos",
     *[f"hours_lag_{lag}" for lag in LAGS],
     *[f"hours_mean_{w}" for w in WINDOWS],
     "active_mean_12", NEIGHBOURS,
     *[f"{c}_lag_{OCEAN_LAG}" for c in OCEAN],
 ]
+GEAR_FEATURES = [f"{gear}_lag_{lag}" for gear in GEARS for lag in GEAR_LAGS]
+FEATURES = BASE_FEATURES
 
 
 def build_features():
