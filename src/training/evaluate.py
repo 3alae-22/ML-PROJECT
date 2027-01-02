@@ -1,6 +1,7 @@
+import numpy as np
 import pandas as pd
 
-from src.build_features.build_features import KEYS, LAST_KNOWN
+from src.build_features.build_features import KEYS, LAST_KNOWN, WINDOWS
 
 TOP_N = 10
 VALID_WEEKS = 52
@@ -47,6 +48,26 @@ def fixed_share(df, past):
     return top_share(df, df[KEYS].merge(usual, on=KEYS, how="left")["usual"].to_numpy())
 
 
+def rolling_share(df, window):
+    """Top n of the mean hours over the last known weeks."""
+    return top_share(df, df[f"hours_mean_{window}"])
+
+
+def best_window(valid):
+    """Window of the rolling baseline, always chosen on the validation weeks."""
+    return max(WINDOWS, key=lambda w: rolling_share(valid, w))
+
+
+def gain_over(df, score, reference, draws=5000):
+    """Gain in share over a reference score, its 95% interval (weekly bootstrap) and the weeks won."""
+    total = df.groupby("week")["fishing_hours"].sum().to_numpy()
+    ours, theirs = (top_zones(df, s).groupby("week")["fishing_hours"].sum().to_numpy() for s in (score, reference))
+    weeks = np.random.default_rng(0).integers(0, len(total), (draws, len(total)))
+    gains = (ours - theirs)[weeks].sum(axis=1) / total[weeks].sum(axis=1)
+    low, high = np.percentile(gains, [2.5, 97.5])
+    return {"gain": (ours - theirs).sum() / total.sum(), "low": low, "high": high, "weeks_won": int((ours > theirs).sum())}
+
+
 def by_region(df, score):
     """Where the real hours are, where the top n is, and what it captures in each region."""
     top = top_zones(df, score)
@@ -63,12 +84,25 @@ def by_region(df, score):
 
 
 if __name__ == "__main__":
+    import mlflow
+
+    from src.build_features.build_features import FEATURES
     from src.db import get_engine
+    from src.training.train_and_register import MODEL_NAME, set_tracking
 
     data = pd.read_sql_table("table_features", get_engine(), schema="dev")
     train, valid, test = split_weeks(data)
+    window = best_window(valid)
     for name, part, past in [("valid", valid, train), ("test", test, valid)]:
         print(f"{name}: {part['week'].min().date()} -> {part['week'].max().date()}, "
               f"{part['week'].nunique()} weeks, baseline {baseline_share(part):.4f}, "
               f"fixed zones {fixed_share(part, past):.4f}, "
               f"best possible {top_share(part, part['fishing_hours']):.4f}")
+        print("  rolling means:", ", ".join(f"{w} weeks {rolling_share(part, w):.4f}" for w in WINDOWS))
+
+    set_tracking()
+    champion = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}@champion").predict(test[FEATURES])
+    gain = gain_over(test, champion, test[f"hours_mean_{window}"])
+    print(f"champion on test: {top_share(test, champion):.4f}, against the rolling mean of {window} weeks "
+          f"(chosen on validation): {gain['gain']:+.4f} [{gain['low']:+.4f}, {gain['high']:+.4f}], "
+          f"{gain['weeks_won']} weeks won")

@@ -12,7 +12,10 @@ from src.build_features.build_features import (
 from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
-from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, by_region, fixed_share, split_weeks, top_share
+from src.training.evaluate import (
+    TEST_WEEKS, VALID_WEEKS, baseline_share, best_window, by_region, fixed_share, gain_over, rolling_share,
+    split_weeks, top_share,
+)
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
@@ -141,6 +144,24 @@ def test_fixed_share_uses_the_last_52_weeks():
     recent = [pd.DataFrame({"week": w, **zones, "fishing_hours": [0.0] + [1.0] * 10}) for w in WEEKS[1:53]]
     target = pd.DataFrame({"week": WEEKS[60], **zones, "fishing_hours": [50.0] + [5.0] * 10})
     assert fixed_share(target, pd.concat([old, *recent])) == pytest.approx(0.5)
+
+
+def test_rolling_window_is_the_best_one_on_validation():
+    df = pd.DataFrame({
+        "week": WEEKS[0], "zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10,
+        "hours_mean_4": [0.0] + [1.0] * 10, "hours_mean_12": [2.0] + [1.0] * 10, "hours_mean_52": [0.0] + [1.0] * 10,
+    })
+    assert rolling_share(df, 4) == pytest.approx(0.5)
+    assert rolling_share(df, 12) == pytest.approx(0.95)
+    assert best_window(df) == 12
+
+
+def test_gain_over():
+    week = pd.DataFrame({"zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10})
+    df = pd.concat([week.assign(week=w) for w in WEEKS[:4]], ignore_index=True)
+    good, bad = df["fishing_hours"], -df["fishing_hours"]
+    assert gain_over(df, good, bad) == pytest.approx({"gain": 0.45, "low": 0.45, "high": 0.45, "weeks_won": 4})
+    assert gain_over(df, good, good)["weeks_won"] == 0
 
 
 def test_group_dates_finds_gaps():

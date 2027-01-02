@@ -4,7 +4,7 @@ from mlflow.exceptions import MlflowException
 
 from src.build_features.build_features import FEATURES
 from src.db import get_engine
-from src.training.evaluate import baseline_share, fixed_share, split_weeks, top_share
+from src.training.evaluate import baseline_share, best_window, fixed_share, rolling_share, split_weeks, top_share
 from src.training.train_and_register import MODEL_NAME, set_tracking
 
 
@@ -31,7 +31,7 @@ def promote(version=None):
         current = None
     challenger = share(f"models:/{MODEL_NAME}/{version}")
     champion = share(f"models:/{MODEL_NAME}/{current}") if current else None
-    baseline = max(baseline_share(test), fixed_share(test, valid))
+    baseline = max(baseline_share(test), fixed_share(test, valid), rolling_share(test, best_window(valid)))
     promoted = should_promote(challenger, champion, baseline)
     if promoted:
         client.set_registered_model_alias(MODEL_NAME, "champion", version)

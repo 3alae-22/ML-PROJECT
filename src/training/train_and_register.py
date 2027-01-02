@@ -8,7 +8,9 @@ from xgboost import XGBRegressor
 
 from src.build_features.build_features import FEATURES, HORIZON
 from src.db import get_engine
-from src.training.evaluate import baseline_share, by_region, fixed_share, split_weeks, top_share
+from src.training.evaluate import (
+    baseline_share, best_window, by_region, fixed_share, rolling_share, split_weeks, top_share,
+)
 
 MODEL_NAME = f"fishing_weekly_zones_atlantic_h{HORIZON}"
 EXPERIMENT = "weekly_zones"
@@ -51,13 +53,16 @@ def train_and_register():
     # refit on train + validation, the test weeks stay unseen
     model = fit(pd.concat([train, valid]), params)
     score = model.predict(test[FEATURES])
+    window = best_window(valid)
     metrics = {
         "valid_share": valid_share,
         "valid_baseline": baseline_share(valid),
         "valid_fixed": fixed_share(valid, train),
+        "valid_rolling": rolling_share(valid, window),
         "test_share": top_share(test, score),
         "test_baseline": baseline_share(test),
         "test_fixed": fixed_share(test, valid),
+        "test_rolling": rolling_share(test, window),
         "test_best_possible": top_share(test, test["fishing_hours"]),
     }
     print(metrics)
@@ -68,6 +73,7 @@ def train_and_register():
         mlflow.log_params({
             **FIXED, **params,
             "horizon_weeks": HORIZON,
+            "rolling_window": window,
             "test_start": test["week"].min().date(),
             "test_end": test["week"].max().date(),
         })
