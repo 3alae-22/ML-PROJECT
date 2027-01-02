@@ -223,6 +223,7 @@ __marimo__/
 # Docker data
 docker/postgres/data/
 docker/postgres/backup.sql
+docker/postgres/backups/
 
 # MLflow
 mlruns/
@@ -251,6 +252,7 @@ data/processed/
 *.csv
 *.parquet
 !data/**/sample*.csv
+!docker/dbt/my_project/seeds/*.csv
 
 # Generated plots
 notebooks/plots/*
