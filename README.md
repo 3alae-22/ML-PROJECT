@@ -52,20 +52,44 @@ The passwords in the compose file are for local use only.
 
 `data_pipeline` runs every day. It downloads the missing dates, runs dbt and its tests, builds the features and updates the forecast.
 
-`training_pipeline` runs every week. It trains a new model and keeps it only if it beats the current one. A model must always beat the best baseline to be used.
+`training_pipeline` runs every Sunday at 03:00 UTC, after `data_pipeline`. It trains a new model and decides what makes the forecast:
+
+1. The new model, the current champion and the baselines are all scored again on the last 52 known weeks.
+2. The new model becomes the champion if it strictly beats both the champion and the best baseline.
+3. If neither model strictly beats the best baseline, the forecast uses a baseline. The one used is the best on the validation weeks. The same happens when there is no model yet.
+
+MLflow keeps two aliases:
+
+| Alias | Trained on | Used for |
+| - | - | - |
+| `champion` | Every week before the test | Scores and comparisons |
+| `serving` | Every known week, with the settings of the champion | The forecast |
+
+`serving` is trained again after each run, even when the champion stays. It has seen the test weeks, so it is never scored on them.
+
+The `method` column of `dev.predictions` tells what made the forecast, and the map shows it.
 
 ## Results
 
 The score is the share of real fishing hours that falls inside the 10 predicted zones. The predicted week comes two weeks after the last complete week of data.
 
-| Period | Model | Last known week | Fixed zones | Perfect top 10 |
-| - | - | - | - | - |
-| Validation (2025) | 55.4% | 49.4% | 52.0% | 70.7% |
-| Test (2026) | 51.1% | 46.3% | 48.7% | 68.0% |
+| Period | Model | Last known week | Rolling mean | Fixed zones | 12 weeks + last year | Perfect top 10 |
+| - | - | - | - | - | - | - |
+| Validation (2025) | 55.4% | 49.4% | 51.1% | 52.0% | 54.4% | 70.7% |
+| Test (2026) | 51.1% | 46.3% | 46.9% | 48.7% | 50.1% | 68.0% |
 
-The first baseline repeats the top 10 of the last known week. The second one always picks the same 10 zones, the best ones of the previous 52 weeks.
+There are four baselines. The first repeats the top 10 of the last known week. The second uses the mean hours of the last 12 known weeks. This window was chosen on the validation, among 4, 12 and 52 weeks. The third always picks the same 10 zones, the best ones of the previous 52 weeks. The fourth adds the mean hours of the last 12 known weeks and the hours of the same week one year ago. It was the best of five simple rules tried on the validation, so its validation score is slightly optimistic.
 
-On the test, the model gains 2.5 points over the best baseline and does better in 33 weeks out of 52. The 95% interval goes from 0.7 points worse to 5.4 points better, so this gain is not proven.
+| Model against (test) | Gain | 95% interval | Weeks won |
+| - | - | - | - |
+| Last known week | 4.8 points | 0.7 to 8.9 better | 31 of 52 |
+| Rolling mean | 4.2 points | 1.0 to 7.4 better | 35 of 52 |
+| Fixed zones | 2.5 points | 0.8 worse to 5.4 better | 33 of 52 |
+| 12 weeks + last year | 1.1 points | 1.4 worse to 3.4 better | 29 of 52 |
+
+The fourth baseline is the best one. The gain of the model over it, and over the fixed zones, is not proven.
+
+With 5 different random seeds, the same settings score between 50.5% and 51.2% on the test.
 
 | Region (test) | Share of real hours | Zones in the top 10 | Hours captured |
 | - | - | - | - |
@@ -75,7 +99,11 @@ On the test, the model gains 2.5 points over the best baseline and does better i
 
 An older version scored 63.8% on a smaller area. The two scores cannot be compared: the area, the number of zones and the total hours are different.
 
-These numbers come from the run of January 2, 2027 and model `fishing_weekly_zones_atlantic_h2` version 1.
+These numbers come from January 2, 2027 and model `fishing_weekly_zones_atlantic_h2` version 1, the champion. The served model is a retrained copy, so it has no test score of its own. To print the baselines and the four comparisons:
+
+```powershell
+uv run python -m src.training.evaluate
+```
 
 ## Gears and closures
 
@@ -137,6 +165,8 @@ docker cp fishing_postgres:/tmp/dev.dump docker/postgres/backups/dev.dump
 ```powershell
 uv run pytest
 ```
+
+GitHub Actions runs them on every push and pull request.
 
 ## Notebooks
 

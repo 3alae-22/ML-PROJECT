@@ -2,7 +2,7 @@ services:
   db:
     container_name: fishing_postgres
     image: postgres:14.17
-    ports: ["5000:5432"]
+    ports: ["127.0.0.1:5000:5432"]
     environment:
       POSTGRES_DB: db
       POSTGRES_USER: db_user
@@ -18,7 +18,7 @@ services:
   mlflow:
     container_name: mlflow_container
     image: ghcr.io/mlflow/mlflow:v3.10.0
-    ports: ["5001:5001"]
+    ports: ["127.0.0.1:5001:5001"]
     volumes:
       - ./mlflow/artifacts:/artifacts
     command: >
@@ -50,7 +50,7 @@ services:
   airflow:
     container_name: airflow
     build: .
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     env_file: ../src/ingestion/.env
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://db_user:db_password@db:5432/db
@@ -86,7 +86,7 @@ services:
   streamlit:
     container_name: streamlit
     build: ../app
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
     environment:
       DB_HOST: db
       DB_PORT: 5432

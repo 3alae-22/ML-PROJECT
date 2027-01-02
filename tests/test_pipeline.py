@@ -1,5 +1,7 @@
 from datetime import date
+from unittest.mock import MagicMock
 
+import mlflow
 import numpy as np
 import pandas as pd
 import pytest
@@ -12,8 +14,15 @@ from src.build_features.build_features import (
 from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
-from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, by_region, fixed_share, split_weeks, top_share
-from src.training.promote import should_promote
+from src.training import predict as prediction
+from src.training import promote as promotion
+from src.training.evaluate import (
+    TEST_WEEKS, VALID_WEEKS, baseline_scores, baseline_share, best_baseline, best_window, by_region, fixed_share,
+    gain_over, rolling_share, seasonal_score, split_weeks, top_share,
+)
+from src.training.predict import baseline_forecast
+from src.training.promote import choose
+from src.training.train_and_register import MODEL_NAME, fit, registered_state
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
 FEATURES = BASE_FEATURES + GEAR_FEATURES + CLOSURE_FEATURES
@@ -81,6 +90,40 @@ def test_ocean_features_respect_publication_delay(mart):
     )
 
 
+def last_published_week(predicted, delay_days):
+    """Last complete week published on the Friday before the predicted week."""
+    last_day = predicted - pd.Timedelta(days=3) - pd.Timedelta(days=delay_days)
+    return max(w for w in WEEKS if w + pd.Timedelta(days=6) <= last_day)
+
+
+def test_horizon_matches_the_fishing_delay(mart):
+    out = make_features(mart, CLOSURES)
+    predicted = out["week"].max()
+    assert last_published_week(predicted, delay_days=5) == WEEKS[-1]
+    known = mart[mart["week"] == WEEKS[-1]].sort_values(["zone_lat", "zone_lon"])
+    np.testing.assert_allclose(out.loc[out["week"] == predicted, LAST_KNOWN], known["fishing_hours"])
+
+
+def test_ocean_lag_matches_the_ocean_delay(mart):
+    out = make_features(mart, CLOSURES)
+    predicted = out["week"].max()
+    known = mart[mart["week"] == last_published_week(predicted, delay_days=35)].sort_values(["zone_lat", "zone_lon"])
+    for column in OCEAN:
+        feature = next(f for f in BASE_FEATURES if f.startswith(f"{column}_lag_"))
+        np.testing.assert_allclose(out.loc[out["week"] == predicted, feature], known[column])
+
+
+def test_season_covers_the_full_circle(mart):
+    out = make_features(mart, CLOSURES)
+    assert out["season_sin"].min() < -0.9 and out["season_sin"].max() > 0.9
+
+
+def test_active_mean_covers_12_weeks(mart):
+    mart.loc[mart["week"] > WEEKS[-7], "fishing_hours"] = 0.0  # active 6 weeks, then empty 6 weeks
+    out = make_features(mart, CLOSURES)
+    np.testing.assert_allclose(out.loc[out["week"] == out["week"].max(), "active_mean_12"], 0.5)
+
+
 def test_predicted_week_is_added_without_target(mart):
     out = make_features(mart, CLOSURES)
     last = out[out["week"] == out["week"].max()]
@@ -143,6 +186,36 @@ def test_fixed_share_uses_the_last_52_weeks():
     assert fixed_share(target, pd.concat([old, *recent])) == pytest.approx(0.5)
 
 
+def test_rolling_window_is_the_best_one_on_validation():
+    df = pd.DataFrame({
+        "week": WEEKS[0], "zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10,
+        "hours_mean_4": [0.0] + [1.0] * 10, "hours_mean_12": [2.0] + [1.0] * 10, "hours_mean_52": [0.0] + [1.0] * 10,
+    })
+    assert rolling_share(df, 4) == pytest.approx(0.5)
+    assert rolling_share(df, 12) == pytest.approx(0.95)
+    assert best_window(df) == 12
+
+
+def test_seasonal_baseline_adds_recent_hours_and_last_year():
+    target = pd.DataFrame({
+        "week": WEEKS[60], "zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10,
+        LAST_KNOWN: [0.0] + [1.0] * 10, "hours_mean_12": [6.0] + [4.0, 9.0] * 5, "hours_lag_52": [5.0] + [6.0, 1.0] * 5,
+    })
+    # zone 0 is first only when both parts are added
+    assert seasonal_score(target).tolist() == [11.0] + [10.0] * 10
+    scores = baseline_scores(target, target, 12)
+    assert len(scores) == 4
+    assert scores["12 weeks + last year"].tolist() == seasonal_score(target).tolist()
+
+
+def test_gain_over():
+    week = pd.DataFrame({"zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10})
+    df = pd.concat([week.assign(week=w) for w in WEEKS[:4]], ignore_index=True)
+    good, bad = df["fishing_hours"], -df["fishing_hours"]
+    assert gain_over(df, good, bad) == pytest.approx({"gain": 0.45, "low": 0.45, "high": 0.45, "weeks_won": 4})
+    assert gain_over(df, good, good)["weeks_won"] == 0
+
+
 def test_group_dates_finds_gaps():
     days = [date(2025, 1, d) for d in (1, 2, 3, 7, 8)]
     assert group_dates(days, 2) == [
@@ -152,9 +225,96 @@ def test_group_dates_finds_gaps():
     ]
 
 
-def test_promotion_rule():
-    assert should_promote(0.7, None, 0.6)
-    assert not should_promote(0.5, None, 0.6)
-    assert should_promote(0.71, 0.7, 0.6)
-    assert not should_promote(0.7, 0.7, 0.6)
-    assert not should_promote(0.65, 0.6, 0.7)
+@pytest.mark.parametrize("challenger, champion, baseline, expected", [
+    (0.71, 0.70, 0.6, "challenger"),
+    (0.70, 0.70, 0.6, "champion"),  # a tie keeps the champion
+    (0.65, 0.50, 0.6, "challenger"),
+    (0.55, 0.59, 0.6, "baseline"),  # the champion fell below the baseline
+    (0.60, 0.60, 0.6, "baseline"),  # a model must strictly beat the baseline
+    (0.70, None, 0.6, "challenger"),
+    (0.50, None, 0.6, "baseline"),
+])
+def test_what_makes_the_forecast(challenger, champion, baseline, expected):
+    assert choose(challenger, champion, baseline) == expected
+
+
+def test_baseline_forecast_uses_the_best_baseline_of_validation(mart):
+    zones = mart.groupby(["zone_lat", "zone_lon"]).ngroup()
+    mart["fishing_hours"] = np.where(mart["week"] < WEEKS[-1], zones * 10.0, 7.0)
+    df = make_features(mart, CLOSURES)
+    train, valid, _ = split_weeks(df)
+    week = df[df["week"] == df["week"].max()]
+    name, hours = baseline_forecast(df, week)
+    assert name == best_baseline(valid, train, best_window(valid))[1]
+    assert len(hours) == len(week) and not np.isnan(hours).any()
+
+
+@pytest.fixture
+def registry(mart, tmp_path, monkeypatch):
+    """Temporary MLflow registry, and a fake database that keeps the last forecast."""
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    mlflow.set_tracking_uri(uri)
+    mlflow.create_experiment("weekly_zones", (tmp_path / "artifacts").as_uri())
+    mlflow.set_experiment("weekly_zones")
+    df = make_features(mart, CLOSURES)
+    engine, saved = MagicMock(), {}
+    conn = engine.begin.return_value.__enter__.return_value
+
+    def read(table, connection, **kwargs):
+        saved["locked_first"] = connection is conn and conn.execute.called
+        return df
+
+    def write(self, name, connection, **kwargs):
+        assert connection is conn
+        saved["forecast"] = self
+
+    for module in (prediction, promotion):
+        monkeypatch.setattr(module, "get_engine", lambda: engine)
+    monkeypatch.setattr(pd, "read_sql_table", read)
+    monkeypatch.setattr(pd.DataFrame, "to_sql", write)
+
+    def register(params):
+        train, valid, _ = split_weeks(df)
+        params = {"objective": "reg:squarederror", "max_depth": 3, "min_child_weight": 1, "n_estimators": 5,
+                  "learning_rate": 0.03, "subsample": 0.8, "colsample_bytree": 0.8, "random_state": 42, **params}
+        with mlflow.start_run():
+            mlflow.log_params(params)
+            info = mlflow.xgboost.log_model(fit(pd.concat([train, valid]), params), name="model",
+                                            registered_model_name=MODEL_NAME)
+        return str(info.registered_model_version)
+
+    return df, register, saved
+
+
+def test_serving_is_refitted_and_never_evaluated(registry, monkeypatch):
+    df, register, saved = registry
+    monkeypatch.setattr(promotion, "best_baseline", lambda *args: (0.0, "fixed zones"))
+    client = mlflow.MlflowClient()
+
+    prediction.predict()
+    assert saved["forecast"]["method"].iloc[0] != "model"  # no model yet
+    assert saved["locked_first"]
+
+    first = register({"max_depth": 2})
+    assert promotion.promote(first) == "challenger"
+    aliases, _ = registered_state(client)
+    assert aliases == {"champion": first, "serving": "2"}
+    run = client.get_run(client.get_model_version(MODEL_NAME, "2").run_id).data
+    assert run.params["max_depth"] == "2"
+    assert run.params["trained_until"] == str(WEEKS[-1].date())
+    prediction.predict()
+    assert saved["forecast"]["model_version"].iloc[0] == "2"
+
+    # the champion stays, but serving is refitted; the default challenger is never a serving model
+    assert promotion.promote() == "champion"
+    assert registered_state(client)[0] == {"champion": first, "serving": "3"}
+    with pytest.raises(ValueError):
+        promotion.promote("3")
+
+    # the champion falls below the baseline: the forecast no longer uses a model
+    monkeypatch.setattr(promotion, "best_baseline", lambda *args: (1.1, "fixed zones"))
+    assert promotion.promote(first) == "baseline"
+    prediction.predict()
+    assert saved["forecast"]["method"].iloc[0] != "model"
+    assert saved["forecast"]["model_version"].isna().all()
