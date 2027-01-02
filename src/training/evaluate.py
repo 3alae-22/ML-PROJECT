@@ -107,7 +107,7 @@ if __name__ == "__main__":
 
     from src.build_features.build_features import FEATURES
     from src.db import get_engine
-    from src.training.train_and_register import MODEL_NAME, set_tracking
+    from src.training.train_and_register import MODEL_NAME, registered_state, set_tracking
 
     data = pd.read_sql_table("table_features", get_engine(), schema="dev")
     train, valid, test = split_weeks(data)
@@ -120,8 +120,11 @@ if __name__ == "__main__":
         print("  rolling means:", ", ".join(f"{w} weeks {rolling_share(part, w):.4f}" for w in WINDOWS))
 
     set_tracking()
-    champion = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}@champion").predict(test[FEATURES])
-    gain = gain_over(test, champion, test[f"hours_mean_{window}"])
-    print(f"champion on test: {top_share(test, champion):.4f}, against the rolling mean of {window} weeks "
-          f"(chosen on validation): {gain['gain']:+.4f} [{gain['low']:+.4f}, {gain['high']:+.4f}], "
-          f"{gain['weeks_won']} weeks won")
+    version = registered_state(mlflow.MlflowClient())[0].get("champion")
+    if version:
+        champion = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version}").predict(test[FEATURES])
+        print(f"champion v{version} on test: {top_share(test, champion):.4f}")
+        for name, score in baseline_scores(test, valid, window).items():
+            gain = gain_over(test, champion, score)
+            print(f"  against {name}: {gain['gain']:+.4f} [{gain['low']:+.4f}, {gain['high']:+.4f}], "
+                  f"{gain['weeks_won']} weeks won")
