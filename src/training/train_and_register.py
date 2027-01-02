@@ -28,9 +28,11 @@ def set_tracking():
 
 
 def registered_state(client):
-    """Return (champion version or None, tags). Connection errors are raised, not read as "no champion"."""
+    """Return ({alias: version}, tags). Connection errors are raised, not read as "no model"."""
     models = client.search_registered_models(filter_string=f"name='{MODEL_NAME}'")
-    return (models[0].aliases.get("champion"), models[0].tags) if models else (None, {})
+    if not models:
+        return {}, {}
+    return {alias: str(version) for alias, version in models[0].aliases.items()}, models[0].tags
 
 
 def fit(df, params, features=FEATURES):
@@ -88,6 +90,27 @@ def train_and_register():
             model, name="model", registered_model_name=MODEL_NAME, input_example=test[FEATURES].head(3)
         )
     return str(info.registered_model_version)
+
+
+def refit_for_serving(client, champion, df):
+    """Retrain the champion settings on every known week, test included, as the "serving" alias.
+
+    This model has seen the test weeks: it must never be scored on them.
+    """
+    saved = client.get_run(client.get_model_version(MODEL_NAME, champion).run_id).data.params
+    defaults = {**FIXED, **{name: values[0] for name, values in GRID.items()}, "n_estimators": TREES[0]}
+    params = {name: type(value)(saved[name]) for name, value in defaults.items()}
+    known = df[df["fishing_hours"].notna()]
+    model = fit(known, params)
+    mlflow.set_experiment(EXPERIMENT)
+    with mlflow.start_run(tags={"role": "serving"}):
+        mlflow.log_params({**params, "champion_version": champion, "trained_until": known["week"].max().date()})
+        info = mlflow.xgboost.log_model(
+            model, name="model", registered_model_name=MODEL_NAME, input_example=known[FEATURES].head(3)
+        )
+    version = str(info.registered_model_version)
+    client.set_registered_model_alias(MODEL_NAME, "serving", version)
+    return version
 
 
 if __name__ == "__main__":

@@ -22,7 +22,8 @@ def predict():
     engine = get_engine()
     df = pd.read_sql_table("table_features", engine, schema="dev")
     week = df[df["week"] == df["week"].max()]
-    version, tags = registered_state(mlflow.MlflowClient())
+    aliases, tags = registered_state(mlflow.MlflowClient())
+    version = aliases.get("serving")
     if version and tags.get("forecast") == "model":
         model = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version}")
         method, hours = "model", np.expm1(model.predict(week[FEATURES])).clip(min=0)

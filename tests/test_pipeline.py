@@ -1,5 +1,6 @@
 from datetime import date
 
+import mlflow
 import numpy as np
 import pandas as pd
 import pytest
@@ -12,12 +13,15 @@ from src.build_features.build_features import (
 from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
+from src.training import predict as prediction
+from src.training import promote as promotion
 from src.training.evaluate import (
     TEST_WEEKS, VALID_WEEKS, baseline_share, best_baseline, best_window, by_region, fixed_share, gain_over,
     rolling_share, split_weeks, top_share,
 )
 from src.training.predict import baseline_forecast
 from src.training.promote import choose
+from src.training.train_and_register import MODEL_NAME, fit, registered_state
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
 FEATURES = BASE_FEATURES + GEAR_FEATURES + CLOSURE_FEATURES
@@ -196,3 +200,61 @@ def test_baseline_forecast_uses_the_best_baseline_of_validation(mart):
     name, hours = baseline_forecast(df, week)
     assert name == best_baseline(valid, train, best_window(valid))[1]
     assert len(hours) == len(week) and not np.isnan(hours).any()
+
+
+@pytest.fixture
+def registry(mart, tmp_path, monkeypatch):
+    """Temporary MLflow registry, and a fake database that keeps the last forecast."""
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    mlflow.set_tracking_uri(uri)
+    mlflow.create_experiment("weekly_zones", (tmp_path / "artifacts").as_uri())
+    mlflow.set_experiment("weekly_zones")
+    df = make_features(mart, CLOSURES)
+    saved = {}
+    monkeypatch.setattr(pd, "read_sql_table", lambda *args, **kwargs: df)
+    monkeypatch.setattr(pd.DataFrame, "to_sql", lambda self, *args, **kwargs: saved.update(forecast=self))
+
+    def register(params):
+        train, valid, _ = split_weeks(df)
+        params = {"objective": "reg:squarederror", "max_depth": 3, "min_child_weight": 1, "n_estimators": 5,
+                  "learning_rate": 0.03, "subsample": 0.8, "colsample_bytree": 0.8, "random_state": 42, **params}
+        with mlflow.start_run():
+            mlflow.log_params(params)
+            info = mlflow.xgboost.log_model(fit(pd.concat([train, valid]), params), name="model",
+                                            registered_model_name=MODEL_NAME)
+        return str(info.registered_model_version)
+
+    return df, register, saved
+
+
+def test_serving_is_refitted_and_never_evaluated(registry, monkeypatch):
+    df, register, saved = registry
+    monkeypatch.setattr(promotion, "best_baseline", lambda *args: (0.0, "fixed zones"))
+    client = mlflow.MlflowClient()
+
+    prediction.predict()
+    assert saved["forecast"]["method"].iloc[0] != "model"  # no model yet
+
+    first = register({"max_depth": 2})
+    assert promotion.promote(first) == "challenger"
+    aliases, _ = registered_state(client)
+    assert aliases == {"champion": first, "serving": "2"}
+    run = client.get_run(client.get_model_version(MODEL_NAME, "2").run_id).data
+    assert run.params["max_depth"] == "2"
+    assert run.params["trained_until"] == str(WEEKS[-1].date())
+    prediction.predict()
+    assert saved["forecast"]["model_version"].iloc[0] == "2"
+
+    # the champion stays, but serving is refitted; the default challenger is never a serving model
+    assert promotion.promote() == "champion"
+    assert registered_state(client)[0] == {"champion": first, "serving": "3"}
+    with pytest.raises(ValueError):
+        promotion.promote("3")
+
+    # the champion falls below the baseline: the forecast no longer uses a model
+    monkeypatch.setattr(promotion, "best_baseline", lambda *args: (1.1, "fixed zones"))
+    assert promotion.promote(first) == "baseline"
+    prediction.predict()
+    assert saved["forecast"]["method"].iloc[0] != "model"
+    assert saved["forecast"]["model_version"].isna().all()
