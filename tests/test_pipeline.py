@@ -90,6 +90,40 @@ def test_ocean_features_respect_publication_delay(mart):
     )
 
 
+def last_published_week(predicted, delay_days):
+    """Last complete week published on the Friday before the predicted week."""
+    last_day = predicted - pd.Timedelta(days=3) - pd.Timedelta(days=delay_days)
+    return max(w for w in WEEKS if w + pd.Timedelta(days=6) <= last_day)
+
+
+def test_horizon_matches_the_fishing_delay(mart):
+    out = make_features(mart, CLOSURES)
+    predicted = out["week"].max()
+    assert last_published_week(predicted, delay_days=5) == WEEKS[-1]
+    known = mart[mart["week"] == WEEKS[-1]].sort_values(["zone_lat", "zone_lon"])
+    np.testing.assert_allclose(out.loc[out["week"] == predicted, LAST_KNOWN], known["fishing_hours"])
+
+
+def test_ocean_lag_matches_the_ocean_delay(mart):
+    out = make_features(mart, CLOSURES)
+    predicted = out["week"].max()
+    known = mart[mart["week"] == last_published_week(predicted, delay_days=35)].sort_values(["zone_lat", "zone_lon"])
+    for column in OCEAN:
+        feature = next(f for f in BASE_FEATURES if f.startswith(f"{column}_lag_"))
+        np.testing.assert_allclose(out.loc[out["week"] == predicted, feature], known[column])
+
+
+def test_season_covers_the_full_circle(mart):
+    out = make_features(mart, CLOSURES)
+    assert out["season_sin"].min() < -0.9 and out["season_sin"].max() > 0.9
+
+
+def test_active_mean_covers_12_weeks(mart):
+    mart.loc[mart["week"] > WEEKS[-7], "fishing_hours"] = 0.0  # active 6 weeks, then empty 6 weeks
+    out = make_features(mart, CLOSURES)
+    np.testing.assert_allclose(out.loc[out["week"] == out["week"].max(), "active_mean_12"], 0.5)
+
+
 def test_predicted_week_is_added_without_target(mart):
     out = make_features(mart, CLOSURES)
     last = out[out["week"] == out["week"].max()]
