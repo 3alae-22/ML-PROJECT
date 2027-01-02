@@ -1,16 +1,19 @@
 import mlflow
 import pandas as pd
-from mlflow.exceptions import MlflowException
 
 from src.build_features.build_features import FEATURES
 from src.db import get_engine
-from src.training.evaluate import baseline_share, best_window, fixed_share, rolling_share, split_weeks, top_share
-from src.training.train_and_register import MODEL_NAME, set_tracking
+from src.training.evaluate import best_baseline, best_window, split_weeks, top_share
+from src.training.train_and_register import MODEL_NAME, registered_state, set_tracking
 
 
-def should_promote(challenger, champion, baseline):
-    """The challenger must beat the best baseline, and the champion if there is one."""
-    return challenger > max(baseline, champion or 0)
+def choose(challenger, champion, baseline):
+    """What makes the forecast. A model must strictly beat the best baseline, a challenger also the champion."""
+    if challenger > max(baseline, champion or 0):
+        return "challenger"
+    if champion is not None and champion > baseline:
+        return "champion"
+    return "baseline"
 
 
 def promote(version=None):
@@ -25,18 +28,18 @@ def promote(version=None):
     def share(uri):
         return top_share(test, mlflow.xgboost.load_model(uri).predict(test[FEATURES]))
 
-    try:
-        current = client.get_model_version_by_alias(MODEL_NAME, "champion").version
-    except MlflowException:
-        current = None
+    # every score is computed again on the current test weeks
+    current, _ = registered_state(client)
     challenger = share(f"models:/{MODEL_NAME}/{version}")
     champion = share(f"models:/{MODEL_NAME}/{current}") if current else None
-    baseline = max(baseline_share(test), fixed_share(test, valid), rolling_share(test, best_window(valid)))
-    promoted = should_promote(challenger, champion, baseline)
-    if promoted:
+    baseline, name = best_baseline(test, valid, best_window(valid))
+    choice = choose(challenger, champion, baseline)
+    if choice == "challenger":
         client.set_registered_model_alias(MODEL_NAME, "champion", version)
-    print(f"v{version}={challenger:.4f}, champion v{current}={champion}, baseline={baseline:.4f}, promoted={promoted}")
-    return promoted
+    # read by predict()
+    client.set_registered_model_tag(MODEL_NAME, "forecast", "baseline" if choice == "baseline" else "model")
+    print(f"v{version}={challenger:.4f}, champion v{current}={champion}, {name}={baseline:.4f}, forecast by {choice}")
+    return choice
 
 
 if __name__ == "__main__":

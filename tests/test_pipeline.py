@@ -13,10 +13,11 @@ from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
 from src.training.evaluate import (
-    TEST_WEEKS, VALID_WEEKS, baseline_share, best_window, by_region, fixed_share, gain_over, rolling_share,
-    split_weeks, top_share,
+    TEST_WEEKS, VALID_WEEKS, baseline_share, best_baseline, best_window, by_region, fixed_share, gain_over,
+    rolling_share, split_weeks, top_share,
 )
-from src.training.promote import should_promote
+from src.training.predict import baseline_forecast
+from src.training.promote import choose
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
 FEATURES = BASE_FEATURES + GEAR_FEATURES + CLOSURE_FEATURES
@@ -173,9 +174,25 @@ def test_group_dates_finds_gaps():
     ]
 
 
-def test_promotion_rule():
-    assert should_promote(0.7, None, 0.6)
-    assert not should_promote(0.5, None, 0.6)
-    assert should_promote(0.71, 0.7, 0.6)
-    assert not should_promote(0.7, 0.7, 0.6)
-    assert not should_promote(0.65, 0.6, 0.7)
+@pytest.mark.parametrize("challenger, champion, baseline, expected", [
+    (0.71, 0.70, 0.6, "challenger"),
+    (0.70, 0.70, 0.6, "champion"),  # a tie keeps the champion
+    (0.65, 0.50, 0.6, "challenger"),
+    (0.55, 0.59, 0.6, "baseline"),  # the champion fell below the baseline
+    (0.60, 0.60, 0.6, "baseline"),  # a model must strictly beat the baseline
+    (0.70, None, 0.6, "challenger"),
+    (0.50, None, 0.6, "baseline"),
+])
+def test_what_makes_the_forecast(challenger, champion, baseline, expected):
+    assert choose(challenger, champion, baseline) == expected
+
+
+def test_baseline_forecast_uses_the_best_baseline_of_validation(mart):
+    zones = mart.groupby(["zone_lat", "zone_lon"]).ngroup()
+    mart["fishing_hours"] = np.where(mart["week"] < WEEKS[-1], zones * 10.0, 7.0)
+    df = make_features(mart, CLOSURES)
+    train, valid, _ = split_weeks(df)
+    week = df[df["week"] == df["week"].max()]
+    name, hours = baseline_forecast(df, week)
+    assert name == best_baseline(valid, train, best_window(valid))[1]
+    assert len(hours) == len(week) and not np.isnan(hours).any()

@@ -14,7 +14,7 @@ st.set_page_config(page_title="Fishing zones", layout="wide")
 @st.cache_data(ttl=300)
 def load():
     query = """
-        SELECT week, zone_lat, zone_lon, last_known_hours, predicted_hours, rank, model_version,
+        SELECT week, zone_lat, zone_lon, last_known_hours, predicted_hours, rank, method, model_version,
                pelagic_closed_share
         FROM dev.predictions ORDER BY rank
     """
@@ -41,12 +41,19 @@ top.loc[share > 0, "closure"] = "partly closed"
 top.loc[share == 1, "closure"] = "closed"
 top["hours"] = top["predicted_hours"].round().astype(int)
 
+method = data["method"].iloc[0]
+by_model = method == "model"
+
 st.title("Where will fishing concentrate?")
 st.caption(
     f"Week from {week:%d %b %Y} to {week + pd.Timedelta(days=6):%d %b %Y}. "
     f"Last known week: {week - pd.Timedelta(weeks=HORIZON):%d %b %Y}. "
-    f"Zones of 0.5° x 0.5°, model version {data['model_version'].iloc[0]}."
+    "Zones of 0.5° x 0.5°."
 )
+if by_model:
+    st.caption(f"Forecast made by the XGBoost model, version {data['model_version'].iloc[0]}.")
+else:
+    st.info(f"Forecast made by a simple baseline ({method}), because no model beats the best baseline.")
 
 left, right = st.columns(2)
 with left:
@@ -78,7 +85,10 @@ with right:
         }).round({"Ranking score (hours)": 1, "Last known hours": 1}),
         hide_index=True,
     )
-    st.caption("The ranking score is only meant to order the zones: it underestimates the real fishing hours.")
+    st.caption(
+        "The ranking score is only meant to order the zones"
+        + (": it underestimates the real fishing hours." if by_model else ".")
+    )
     if (share > 0).any():
         st.warning(
             "Some of these zones are under a small pelagic closure (sardine, mackerel, anchovy). "

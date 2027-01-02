@@ -41,11 +41,16 @@ def baseline_share(df):
     return top_share(df, df[LAST_KNOWN])
 
 
+def fixed_score(df, past):
+    """Mean weekly hours of each zone over the last 52 weeks of past."""
+    recent = past[past["week"].isin(sorted(past["week"].unique())[-52:])]
+    usual = recent.groupby(KEYS, as_index=False)["fishing_hours"].mean().rename(columns={"fishing_hours": "usual"})
+    return df[KEYS].merge(usual, on=KEYS, how="left")["usual"].to_numpy()
+
+
 def fixed_share(df, past):
     """Same n zones every week: the top n of the last 52 weeks of past."""
-    recent = past[past["week"].isin(sorted(past["week"].unique())[-52:])]
-    usual = recent.groupby(KEYS, as_index=False)["fishing_hours"].sum().rename(columns={"fishing_hours": "usual"})
-    return top_share(df, df[KEYS].merge(usual, on=KEYS, how="left")["usual"].to_numpy())
+    return top_share(df, fixed_score(df, past))
 
 
 def rolling_share(df, window):
@@ -56,6 +61,20 @@ def rolling_share(df, window):
 def best_window(valid):
     """Window of the rolling baseline, always chosen on the validation weeks."""
     return max(WINDOWS, key=lambda w: rolling_share(valid, w))
+
+
+def baseline_scores(df, past, window):
+    """Scores of every baseline, by name."""
+    return {
+        "last known week": df[LAST_KNOWN].to_numpy(),
+        "fixed zones": fixed_score(df, past),
+        f"rolling mean of {window} weeks": df[f"hours_mean_{window}"].to_numpy(),
+    }
+
+
+def best_baseline(df, past, window):
+    """Return (share, name) of the best baseline on df."""
+    return max((top_share(df, score), name) for name, score in baseline_scores(df, past, window).items())
 
 
 def gain_over(df, score, reference, draws=5000):

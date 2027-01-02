@@ -27,6 +27,12 @@ def set_tracking():
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5001"))
 
 
+def registered_state(client):
+    """Return (champion version or None, tags). Connection errors are raised, not read as "no champion"."""
+    models = client.search_registered_models(filter_string=f"name='{MODEL_NAME}'")
+    return (models[0].aliases.get("champion"), models[0].tags) if models else (None, {})
+
+
 def fit(df, params, features=FEATURES):
     return XGBRegressor(**{**FIXED, **params}).fit(df[features], np.log1p(df["fishing_hours"]))
 
