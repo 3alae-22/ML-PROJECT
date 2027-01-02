@@ -48,12 +48,12 @@ st.caption(
     f"Zones of 0.5° x 0.5°, model version {data['model_version'].iloc[0]}."
 )
 
-left, right = st.columns([3, 2])
+left, right = st.columns(2)
 with left:
     st.pydeck_chart(
         pdk.Deck(
             map_style=None,
-            initial_view_state=pdk.ViewState(latitude=28.5, longitude=-12.2, zoom=4.3),
+            initial_view_state=pdk.ViewState(latitude=28.5, longitude=-12.2, zoom=4),
             layers=[
                 # covered area
                 pdk.Layer("PolygonLayer", [{"polygon": POLYGON}], get_polygon="polygon", filled=False, stroked=True,
@@ -71,10 +71,10 @@ with left:
 with right:
     st.subheader("Top 10")
     st.dataframe(
-        top[["rank", "zone_lat", "zone_lon", "predicted_hours", "last_known_hours", "closure"]].rename(columns={
-            "rank": "Rank", "zone_lat": "Latitude", "zone_lon": "Longitude",
+        top[["rank", "zone_lat", "zone_lon", "closure", "predicted_hours", "last_known_hours"]].rename(columns={
+            "rank": "Rank", "zone_lat": "Lat", "zone_lon": "Lon",
             "predicted_hours": "Ranking score (hours)", "last_known_hours": "Last known hours",
-            "closure": "Small pelagic fishery",
+            "closure": "Small pelagics",
         }).round({"Ranking score (hours)": 1, "Last known hours": 1}),
         hide_index=True,
     )
