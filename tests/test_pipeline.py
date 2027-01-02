@@ -1,4 +1,5 @@
 from datetime import date
+from unittest.mock import MagicMock
 
 import mlflow
 import numpy as np
@@ -211,9 +212,21 @@ def registry(mart, tmp_path, monkeypatch):
     mlflow.create_experiment("weekly_zones", (tmp_path / "artifacts").as_uri())
     mlflow.set_experiment("weekly_zones")
     df = make_features(mart, CLOSURES)
-    saved = {}
-    monkeypatch.setattr(pd, "read_sql_table", lambda *args, **kwargs: df)
-    monkeypatch.setattr(pd.DataFrame, "to_sql", lambda self, *args, **kwargs: saved.update(forecast=self))
+    engine, saved = MagicMock(), {}
+    conn = engine.begin.return_value.__enter__.return_value
+
+    def read(table, connection, **kwargs):
+        saved["locked_first"] = connection is conn and conn.execute.called
+        return df
+
+    def write(self, name, connection, **kwargs):
+        assert connection is conn
+        saved["forecast"] = self
+
+    for module in (prediction, promotion):
+        monkeypatch.setattr(module, "get_engine", lambda: engine)
+    monkeypatch.setattr(pd, "read_sql_table", read)
+    monkeypatch.setattr(pd.DataFrame, "to_sql", write)
 
     def register(params):
         train, valid, _ = split_weeks(df)
@@ -235,6 +248,7 @@ def test_serving_is_refitted_and_never_evaluated(registry, monkeypatch):
 
     prediction.predict()
     assert saved["forecast"]["method"].iloc[0] != "model"  # no model yet
+    assert saved["locked_first"]
 
     first = register({"max_depth": 2})
     assert promotion.promote(first) == "challenger"

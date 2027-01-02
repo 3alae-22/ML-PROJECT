@@ -4,7 +4,8 @@ from airflow.sdk import dag, task
 
 
 @dag(
-    schedule="@weekly",
+    # Sunday 03:00 UTC, after the data_pipeline run of midnight
+    schedule="0 3 * * 0",
     start_date=datetime(2024, 1, 1),
     catchup=False,
     max_active_runs=1,
