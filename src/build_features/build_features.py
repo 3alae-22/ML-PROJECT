@@ -94,6 +94,7 @@ BASE_FEATURES = [
 ]
 GEAR_FEATURES = [f"{gear}_lag_{lag}" for gear in GEARS for lag in GEAR_LAGS]
 CLOSURE_FEATURES = ["pelagic_closed_share"]
+# gears and closures gave no clear gain on validation (src/training/compare.py)
 FEATURES = BASE_FEATURES
 
 

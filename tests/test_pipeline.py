@@ -12,7 +12,7 @@ from src.build_features.build_features import (
 from src.db import group_dates
 from src.ingestion.area import in_area
 from src.ingestion.ingest_copernicus import to_rows
-from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed_share, split_weeks, top_share
+from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, by_region, fixed_share, split_weeks, top_share
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
@@ -123,6 +123,17 @@ def test_top_share():
     assert baseline_share(df) == pytest.approx(1.0)
 
 
+def test_by_region():
+    df = pd.DataFrame({
+        "week": WEEKS[0], "zone_lat": [24.125, 30.125] + [33.0 + i for i in range(10)], "zone_lon": 0,
+        "fishing_hours": [80.0, 10.0] + [1.0] * 10,
+    })
+    out = by_region(df, df["fishing_hours"])
+    assert out["share_of_real_hours"].tolist() == pytest.approx([0.8, 0.1, 0.1])
+    assert out["zones_in_top"].tolist() == [1, 1, 8]
+    assert out["captured"].tolist() == pytest.approx([1, 1, 0.8])
+
+
 def test_fixed_share_uses_the_last_52_weeks():
     zones = {"zone_lat": list(range(11)), "zone_lon": 0}
     # zone 0 is the best long ago but the worst recently
@@ -146,3 +157,4 @@ def test_promotion_rule():
     assert not should_promote(0.5, None, 0.6)
     assert should_promote(0.71, 0.7, 0.6)
     assert not should_promote(0.7, 0.7, 0.6)
+    assert not should_promote(0.65, 0.6, 0.7)
