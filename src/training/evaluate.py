@@ -5,6 +5,7 @@ from src.build_features.build_features import KEYS, LAST_KNOWN
 TOP_N = 10
 VALID_WEEKS = 52
 TEST_WEEKS = 52
+REGIONS = {"south of 28N": (-90, 28), "28-32N": (28, 32), "north of 32N": (32, 90)}
 
 
 def split_weeks(df):
@@ -44,6 +45,21 @@ def fixed_share(df, past):
     recent = past[past["week"].isin(sorted(past["week"].unique())[-52:])]
     usual = recent.groupby(KEYS, as_index=False)["fishing_hours"].sum().rename(columns={"fishing_hours": "usual"})
     return top_share(df, df[KEYS].merge(usual, on=KEYS, how="left")["usual"].to_numpy())
+
+
+def by_region(df, score):
+    """Where the real hours are, where the top n is, and what it captures in each region."""
+    top = top_zones(df, score)
+    rows = {}
+    for name, (low, high) in REGIONS.items():
+        real = df.loc[df["zone_lat"].between(low, high), "fishing_hours"].sum()
+        picked = top[top["zone_lat"].between(low, high)]
+        rows[name] = {
+            "share_of_real_hours": real / df["fishing_hours"].sum(),
+            "zones_in_top": len(picked) / df["week"].nunique(),
+            "captured": picked["fishing_hours"].sum() / real if real else float("nan"),
+        }
+    return pd.DataFrame(rows).T
 
 
 if __name__ == "__main__":

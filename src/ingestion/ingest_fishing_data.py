@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from src.ingestion.area import in_study_cell
 from src.ingestion.common import ingest, run_cli, snap
 from src.ingestion.gfw_request import fetch_gfw
 
@@ -21,6 +22,7 @@ def fetch_rows(first, last):
          e["hours"], e["geartype"] or "", e["vesselIDs"])
         for e in records
         if str(first) <= e["date"] <= str(last)
+        and in_study_cell(e["lon"], e["lat"], snap(e["lon"]), snap(e["lat"]))
     ]
 
 

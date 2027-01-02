@@ -9,8 +9,8 @@ from src.training.train_and_register import MODEL_NAME, set_tracking
 
 
 def should_promote(challenger, champion, baseline):
-    """The challenger must beat the champion, or the best baseline when there is no champion."""
-    return challenger > (baseline if champion is None else champion)
+    """The challenger must beat the best baseline, and the champion if there is one."""
+    return challenger > max(baseline, champion or 0)
 
 
 def promote(version=None):

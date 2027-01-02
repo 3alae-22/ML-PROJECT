@@ -2,7 +2,9 @@
 
 Every week, this project predicts the 10 zones (0.5° x 0.5°) where fishing will concentrate next week.
 
-It uses fishing hours from Global Fishing Watch and ocean data from Copernicus Marine. Airflow runs the pipelines, dbt prepares the data in PostgreSQL, XGBoost makes the forecast, MLflow stores the models and Streamlit shows the map.
+The forecast covers the whole Moroccan Atlantic coast, from Cap Blanc (20.75°N) to Tangier (35.8°N). The area is one polygon, defined in `src/ingestion/area.py` and used by both data sources.
+
+The project uses fishing hours from Global Fishing Watch and ocean data from Copernicus Marine. Airflow runs the pipelines, dbt prepares the data in PostgreSQL, XGBoost makes the forecast, MLflow stores the models and Streamlit shows the map.
 
 ## Getting started
 
@@ -10,7 +12,7 @@ You need Docker Desktop, [uv](https://docs.astral.sh/uv/), a Global Fishing Watc
 
 1. Copy `src/ingestion/.env.example` to `src/ingestion/.env` and fill in the three values.
 
-2. Load the data. The first run downloads everything since October 2021.
+2. Load the data. The first run downloads everything since October 2021. Here it took 7 minutes for fishing and 17 minutes for the ocean, with a peak of 2.6 GB of memory. Plan about 5 GB of free disk space.
 
 ```powershell
 docker compose -f docker/docker-compose.yaml up -d db
@@ -50,7 +52,7 @@ The passwords in the compose file are for local use only.
 
 `data_pipeline` runs every day. It downloads the missing dates, runs dbt and its tests, builds the features and updates the forecast.
 
-`training_pipeline` runs every week. It trains a new model and keeps it only if it beats the current one. The first model must beat the best baseline.
+`training_pipeline` runs every week. It trains a new model and keeps it only if it beats the current one. A model must always beat the best baseline to be used.
 
 ## Results
 
@@ -58,22 +60,77 @@ The score is the share of real fishing hours that falls inside the 10 predicted 
 
 | Period | Model | Last known week | Fixed zones | Perfect top 10 |
 | - | - | - | - | - |
-| Validation (2025) | 63.8% | 56.1% | 57.4% | 85.6% |
-| Test (2026) | 63.8% | 55.7% | 58.1% | 88.5% |
+| Validation (2025) | 55.4% | 49.4% | 52.0% | 70.7% |
+| Test (2026) | 51.1% | 46.3% | 48.7% | 68.0% |
 
 The first baseline repeats the top 10 of the last known week. The second one always picks the same 10 zones, the best ones of the previous 52 weeks.
 
-On the test, the model gains 5.7 points over the best baseline (95% interval: 2.4 to 8.9) and does better in 42 weeks out of 52.
+On the test, the model gains 2.5 points over the best baseline and does better in 33 weeks out of 52. The 95% interval goes from 0.7 points worse to 5.4 points better, so this gain is not proven.
 
-These numbers come from the run of January 1, 2027.
+| Region (test) | Share of real hours | Zones in the top 10 | Hours captured |
+| - | - | - | - |
+| South of 28°N | 39.4% | 4.0 | 43.0% |
+| 28 to 32°N | 13.9% | 0.5 | 11.8% |
+| North of 32°N | 46.7% | 5.5 | 69.7% |
+
+An older version scored 63.8% on a smaller area. The two scores cannot be compared: the area, the number of zones and the total hours are different.
+
+These numbers come from the run of January 2, 2027 and model `fishing_weekly_zones_atlantic_h2` version 1.
+
+## Gears and closures
+
+Three feature sets were compared on the validation weeks only, with 10 random seeds each.
+
+| Features | Score | Gain over the base (95% interval) |
+| - | - | - |
+| Base | 54.7% | |
+| Base and hours by gear | 55.0% | +0.3 points (0.5 worse to 1.3 better) |
+| Base, gears and closures | 54.2% | 0.5 points worse (1.4 worse to 0.5 better) |
+
+No gain is clear, so the model keeps the base features. To run the comparison again:
+
+```powershell
+uv run python -m src.training.compare
+```
+
+Small pelagic closures are listed in `docker/dbt/my_project/seeds/fishery_closures.csv`, with a source for each row. The map shows them next to each zone. A decision counts only if it was published before the day of the forecast.
 
 ## Limits
 
-1. The forecast changes little from one week to the next. The model finds only 36% of the zones that newly enter the real top 10.
-2. The validation score is slightly optimistic, because it is the best of 72 settings. The test was also checked for two versions of the project.
-3. Fishing data arrives 5 days late and ocean data about 5 weeks late. The map shows the next week from Friday to Sunday, and the current week from Monday to Thursday.
-4. Predicted hours are only meant to rank the zones. They underestimate the real volumes.
-5. Boats without AIS do not appear in the data.
+1. Purse seiners, the boats that catch most sardines, are almost absent from the data: 323 hours out of 1.4 million. Trawlers make up 92% of the hours. The forecast mostly describes trawling.
+2. Small boats without AIS do not appear in the data.
+3. The list of closures is incomplete and comes from press reports. A period without a row is unknown, not open. Sources disagree on the southern limit of decision PP-09/26 (Dakhla or Cap Blanc).
+4. The forecast changes little from one week to the next: 8.1 zones out of 10 stay the same, against 6.1 in reality. The model finds 30% of the zones that newly enter the real top 10.
+5. The model rarely picks zones between 28 and 32°N.
+6. The validation score is slightly optimistic, because it is the best of 72 settings.
+7. Fishing data arrives 5 days late and ocean data about 5 weeks late. The map shows the next week from Friday to Sunday, and the current week from Monday to Thursday.
+8. The ranking score is only meant to order the zones. On the test, it adds up to 38% of the real hours.
+
+## Reload the history
+
+Ingestion only loads missing dates. After a change of area, the old dates must be loaded again.
+
+1. Pause both pipelines.
+
+```powershell
+docker exec airflow airflow dags pause data_pipeline
+docker exec airflow airflow dags pause training_pipeline
+```
+
+2. Back up the data and check that the file can be read.
+
+```powershell
+mkdir docker/postgres/backups
+docker exec fishing_postgres pg_dump -U db_user -d db -n dev -Fc -f /tmp/dev.dump
+docker exec fishing_postgres pg_restore -l /tmp/dev.dump
+docker cp fishing_postgres:/tmp/dev.dump docker/postgres/backups/dev.dump
+```
+
+3. Rename `dev.raw_fishing` and `dev.raw_copernicus` in PostgreSQL. Do not delete them before the new data is checked.
+
+4. Run the two ingestion commands of the first section. If they stop, run them again: they continue with the missing dates.
+
+5. Change `MODEL_NAME` in `src/training/train_and_register.py`, then turn the pipelines on again, `data_pipeline` first.
 
 ## Tests
 
@@ -85,6 +142,6 @@ uv run pytest
 
 | File | Content |
 | - | - |
-| `01_data.ipynb` | Data coverage and zone size |
+| `01_data.ipynb` | Data coverage, hours by latitude and zone size |
 | `02_exploration.ipynb` | Seasons, concentration and value of recent weeks |
-| `03_model.ipynb` | Model against the baseline, and value of each feature group |
+| `03_model.ipynb` | Model against the baselines, by region, and value of each feature group |

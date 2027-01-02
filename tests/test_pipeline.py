@@ -3,13 +3,24 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
+import xarray as xr
 
-from src.build_features.build_features import FEATURES, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG, make_features
+from src.build_features.build_features import (
+    BASE_FEATURES, CLOSURE_FEATURES, GEAR_FEATURES, GEARS, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG,
+    closed_share, make_features,
+)
 from src.db import group_dates
-from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed_share, split_weeks, top_share
+from src.ingestion.area import in_area
+from src.ingestion.ingest_copernicus import to_rows
+from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, by_region, fixed_share, split_weeks, top_share
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
+FEATURES = BASE_FEATURES + GEAR_FEATURES + CLOSURE_FEATURES
+CLOSURES = pd.DataFrame({
+    "lat_min": [30.0], "lat_max": [31.0], "start_date": ["2023-07-01"],
+    "end_date": ["2023-07-20"], "published_on": ["2023-06-20"],
+})
 
 
 @pytest.fixture
@@ -17,17 +28,44 @@ def mart():
     rng = np.random.default_rng(0)
     rows = [
         {"week": w, "zone_lat": lat, "zone_lon": lon, "fishing_hours": rng.exponential(10),
-         **{c: rng.normal() for c in OCEAN}}
+         **{c: rng.exponential(3) for c in GEARS}, **{c: rng.normal() for c in OCEAN}}
         for w in WEEKS for lat in (30.125, 30.625, 31.125) for lon in (-10.875, -10.375)
     ]
     return pd.DataFrame(rows)
 
 
+@pytest.mark.parametrize("name, lon, lat, expected", [
+    ("Dakhla", -16.1, 23.6, True),
+    ("Laayoune", -13.5, 27.1, True),
+    ("Agadir", -9.7, 30.4, True),
+    ("Casablanca", -7.7, 33.65, True),
+    ("Tangier", -6.0, 35.75, True),
+    ("Las Palmas", -15.4, 28.1, False),
+    ("Lanzarote", -13.5, 29.0, False),
+    ("Cadiz", -6.35, 36.5, False),
+    ("Al Hoceima", -3.9, 35.3, False),
+])
+def test_study_area(name, lon, lat, expected):
+    assert in_area(lon, lat) == expected
+
+
+def test_copernicus_rows_drop_land_and_outside_points():
+    lats, lons = [28.0, 30.5], [-15.5, -10.0, -9.5]
+    values = np.full((1, 1, 2, 3), 20.0)
+    values[0, 0, 1, 2] = np.nan  # land
+    dims = ("time", "depth", "latitude", "longitude")
+    ds = xr.Dataset(
+        {v: (dims, values) for v in ("thetao", "so", "uo", "vo")},
+        {"time": [np.datetime64("2025-01-01")], "depth": [0.5], "latitude": lats, "longitude": lons},
+    )
+    assert [(r[1], r[2]) for r in to_rows(ds)] == [(30.5, -10.0)]
+
+
 def test_features_only_use_weeks_known_at_prediction_time(mart):
     cut = WEEKS[80]
     changed = mart.copy()
-    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *OCEAN]] = 9999.0
-    before, after = make_features(mart), make_features(changed)
+    changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *GEARS, *OCEAN]] = 9999.0
+    before, after = make_features(mart, CLOSURES), make_features(changed, CLOSURES)
     for frame in (before, after):
         frame.drop(frame[frame["week"] > cut].index, inplace=True)
     pd.testing.assert_frame_equal(before[FEATURES], after[FEATURES])
@@ -37,14 +75,14 @@ def test_ocean_features_respect_publication_delay(mart):
     cut = WEEKS[80]
     changed = mart.copy()
     changed.loc[changed["week"] > cut - pd.Timedelta(weeks=OCEAN_LAG), OCEAN] = 9999.0
-    before, after = make_features(mart), make_features(changed)
+    before, after = make_features(mart, CLOSURES), make_features(changed, CLOSURES)
     pd.testing.assert_frame_equal(
         before.loc[before["week"] == cut, FEATURES], after.loc[after["week"] == cut, FEATURES]
     )
 
 
 def test_predicted_week_is_added_without_target(mart):
-    out = make_features(mart)
+    out = make_features(mart, CLOSURES)
     last = out[out["week"] == out["week"].max()]
     assert last["week"].iloc[0] == WEEKS[-1] + pd.Timedelta(weeks=HORIZON)
     assert last["fishing_hours"].isna().all()
@@ -52,8 +90,24 @@ def test_predicted_week_is_added_without_target(mart):
     np.testing.assert_allclose(last[LAST_KNOWN], previous["fishing_hours"])
 
 
+def test_closed_share():
+    weeks = pd.Series(pd.to_datetime(["2023-06-19", "2023-06-26", "2023-07-03", "2023-07-17", "2023-07-24"]))
+    share = closed_share(weeks, pd.Series(30.5, index=weeks.index), CLOSURES)
+    # unknown before publication and after the end, 2 days closed in the week of June 26
+    np.testing.assert_allclose(share, [np.nan, 2 / 7, 1, 3 / 7, np.nan])
+    assert closed_share(weeks, pd.Series(35.0, index=weeks.index), CLOSURES).isna().all()
+
+
+def test_closure_is_ignored_until_published_before_the_forecast():
+    week = pd.Series(pd.to_datetime(["2023-07-03"]))  # forecast made on 2023-06-30
+    lat = pd.Series([30.5])
+    assert closed_share(week, lat, CLOSURES.assign(published_on="2023-06-29")).iloc[0] == 1
+    assert closed_share(week, lat, CLOSURES.assign(published_on="2023-06-30")).isna().all()
+    assert closed_share(week, lat, CLOSURES.assign(published_on=None)).isna().all()
+
+
 def test_split_is_chronological(mart):
-    train, valid, test = split_weeks(make_features(mart))
+    train, valid, test = split_weeks(make_features(mart, CLOSURES))
     assert train["week"].max() < valid["week"].min()
     assert valid["week"].max() < test["week"].min()
     assert (valid["week"].nunique(), test["week"].nunique()) == (VALID_WEEKS, TEST_WEEKS)
@@ -67,6 +121,17 @@ def test_top_share():
     assert top_share(df, df["fishing_hours"], n=1) == pytest.approx(0.6)
     assert top_share(df, df[LAST_KNOWN], n=1) == pytest.approx(0.3)
     assert baseline_share(df) == pytest.approx(1.0)
+
+
+def test_by_region():
+    df = pd.DataFrame({
+        "week": WEEKS[0], "zone_lat": [24.125, 30.125] + [33.0 + i for i in range(10)], "zone_lon": 0,
+        "fishing_hours": [80.0, 10.0] + [1.0] * 10,
+    })
+    out = by_region(df, df["fishing_hours"])
+    assert out["share_of_real_hours"].tolist() == pytest.approx([0.8, 0.1, 0.1])
+    assert out["zones_in_top"].tolist() == [1, 1, 8]
+    assert out["captured"].tolist() == pytest.approx([1, 1, 0.8])
 
 
 def test_fixed_share_uses_the_last_52_weeks():
@@ -92,3 +157,4 @@ def test_promotion_rule():
     assert not should_promote(0.5, None, 0.6)
     assert should_promote(0.71, 0.7, 0.6)
     assert not should_promote(0.7, 0.7, 0.6)
+    assert not should_promote(0.65, 0.6, 0.7)

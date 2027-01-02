@@ -8,9 +8,9 @@ from xgboost import XGBRegressor
 
 from src.build_features.build_features import FEATURES, HORIZON
 from src.db import get_engine
-from src.training.evaluate import baseline_share, fixed_share, split_weeks, top_share
+from src.training.evaluate import baseline_share, by_region, fixed_share, split_weeks, top_share
 
-MODEL_NAME = f"fishing_weekly_zones_h{HORIZON}"
+MODEL_NAME = f"fishing_weekly_zones_atlantic_h{HORIZON}"
 EXPERIMENT = "weekly_zones"
 TREES = [50, 100, 200, 300, 400, 600]
 GRID = {
@@ -25,18 +25,18 @@ def set_tracking():
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5001"))
 
 
-def fit(df, params):
-    return XGBRegressor(**FIXED, **params).fit(df[FEATURES], np.log1p(df["fishing_hours"]))
+def fit(df, params, features=FEATURES):
+    return XGBRegressor(**{**FIXED, **params}).fit(df[features], np.log1p(df["fishing_hours"]))
 
 
-def tune(train, valid):
+def tune(train, valid, features=FEATURES):
     """Return (validation share, params), choosing on validation only."""
     results = []
     for values in product(*GRID.values()):
         params = dict(zip(GRID, values))
-        model = fit(train, {**params, "n_estimators": max(TREES)})
+        model = fit(train, {**params, "n_estimators": max(TREES)}, features)
         for trees in TREES:
-            score = model.predict(valid[FEATURES], iteration_range=(0, trees))
+            score = model.predict(valid[features], iteration_range=(0, trees))
             results.append((top_share(valid, score), {**params, "n_estimators": trees}))
     return max(results, key=lambda r: r[0])
 
@@ -50,16 +50,18 @@ def train_and_register():
 
     # refit on train + validation, the test weeks stay unseen
     model = fit(pd.concat([train, valid]), params)
+    score = model.predict(test[FEATURES])
     metrics = {
         "valid_share": valid_share,
         "valid_baseline": baseline_share(valid),
         "valid_fixed": fixed_share(valid, train),
-        "test_share": top_share(test, model.predict(test[FEATURES])),
+        "test_share": top_share(test, score),
         "test_baseline": baseline_share(test),
         "test_fixed": fixed_share(test, valid),
         "test_best_possible": top_share(test, test["fishing_hours"]),
     }
     print(metrics)
+    print(by_region(test, score).round(3).to_string())
 
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run():

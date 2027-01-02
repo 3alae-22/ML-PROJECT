@@ -6,7 +6,10 @@ WITH fishing AS (
         DATE_TRUNC('week', date)::date AS week,
         FLOOR(lat_grid / 0.5) * 0.5 + 0.125 AS zone_lat,
         FLOOR(lon_grid / 0.5) * 0.5 + 0.125 AS zone_lon,
-        SUM(hours) AS fishing_hours
+        SUM(hours) AS fishing_hours,
+        SUM(seiner_hours) AS seiner_hours,
+        SUM(trawler_hours) AS trawler_hours,
+        SUM(other_hours) AS other_hours
     FROM {{ ref('stg_fishing') }}
     GROUP BY 1, 2, 3
 ),
@@ -48,6 +51,9 @@ SELECT
     z.zone_lat,
     z.zone_lon,
     COALESCE(f.fishing_hours, 0) AS fishing_hours,
+    COALESCE(f.seiner_hours, 0) AS seiner_hours,
+    COALESCE(f.trawler_hours, 0) AS trawler_hours,
+    COALESCE(f.other_hours, 0) AS other_hours,
     o.sst,
     o.salinity,
     o.current_u,

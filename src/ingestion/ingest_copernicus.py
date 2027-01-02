@@ -1,7 +1,11 @@
-import pandas as pd
+from tempfile import TemporaryDirectory
 
+import pandas as pd
+import xarray as xr
+
+from src.ingestion.area import in_study_cell
 from src.ingestion.common import ingest, run_cli, snap
-from src.ingestion.copernicus_request import open_copernicus
+from src.ingestion.copernicus_request import download_copernicus, last_available_date
 
 DDL = """
 CREATE TABLE IF NOT EXISTS dev.raw_copernicus(
@@ -25,23 +29,30 @@ def to_rows(ds):
     })
     for source, target in [("thetao", "sst"), ("so", "salinity"), ("uo", "current_u"), ("vo", "current_v")]:
         out[target] = df[source].astype(float)
+    # drop land (NaN) and points outside the area
+    out = out[out["sst"].notna() & in_study_cell(out["lon"], out["lat"], out["lon_grid"], out["lat_grid"])]
     return list(out[COLUMNS].itertuples(index=False, name=None))
 
 
 def main(start=None, end=None):
-    available = pd.Timestamp(open_copernicus().time.values[-1]).date()
+    available = last_available_date()
     end = min(end, available) if end else available
 
-    # the source stores years in one chunk: read the whole gap once, insert by month
-    loaded = None
+    with TemporaryDirectory() as folder:
+        ds = None
 
-    def fetch_rows(first, last):
-        nonlocal loaded
-        if loaded is None:
-            loaded = open_copernicus(str(first), str(end)).load()
-        return to_rows(loaded.sel(time=slice(str(first), str(last))))
+        # the source stores years in one time chunk: download the gap once, then read it month by month
+        def fetch_rows(first, last):
+            nonlocal ds
+            if ds is None:
+                ds = xr.open_dataset(download_copernicus(first, end, folder))
+            return to_rows(ds.sel(time=slice(str(first), str(last))))
 
-    return ingest("raw_copernicus", DDL, COLUMNS, fetch_rows, start, end)
+        try:
+            return ingest("raw_copernicus", DDL, COLUMNS, fetch_rows, start, end)
+        finally:
+            if ds is not None:
+                ds.close()
 
 
 if __name__ == "__main__":
