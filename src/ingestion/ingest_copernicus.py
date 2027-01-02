@@ -1,5 +1,6 @@
 import pandas as pd
 
+from src.ingestion.area import in_study_cell
 from src.ingestion.common import ingest, run_cli, snap
 from src.ingestion.copernicus_request import open_copernicus
 
@@ -25,6 +26,8 @@ def to_rows(ds):
     })
     for source, target in [("thetao", "sst"), ("so", "salinity"), ("uo", "current_u"), ("vo", "current_v")]:
         out[target] = df[source].astype(float)
+    # drop land (NaN) and points outside the area
+    out = out[out["sst"].notna() & in_study_cell(out["lon"], out["lat"], out["lon_grid"], out["lat_grid"])]
     return list(out[COLUMNS].itertuples(index=False, name=None))
 
 

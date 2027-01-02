@@ -5,13 +5,9 @@ load_dotenv()
 
 import copernicusmarine  # noqa: E402
 
+from src.ingestion.area import BOUNDS  # noqa: E402
+
 DATASET = "cmems_mod_glo_phy_my_0.083deg_P1D-m"
-ZONE = {
-    "minimum_longitude": -15.0,
-    "maximum_longitude": -9.0,
-    "minimum_latitude": 29.25,
-    "maximum_latitude": 36.0,
-}
 
 
 def open_copernicus(date_start=None, date_end=None):
@@ -22,5 +18,5 @@ def open_copernicus(date_start=None, date_end=None):
         maximum_depth=1,
         start_datetime=date_start,
         end_datetime=date_end,
-        **ZONE,
+        **BOUNDS,
     )

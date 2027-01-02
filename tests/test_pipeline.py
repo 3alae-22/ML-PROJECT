@@ -3,9 +3,12 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
+import xarray as xr
 
 from src.build_features.build_features import FEATURES, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG, make_features
 from src.db import group_dates
+from src.ingestion.area import in_area
+from src.ingestion.ingest_copernicus import to_rows
 from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed_share, split_weeks, top_share
 from src.training.promote import should_promote
 
@@ -21,6 +24,33 @@ def mart():
         for w in WEEKS for lat in (30.125, 30.625, 31.125) for lon in (-10.875, -10.375)
     ]
     return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("name, lon, lat, expected", [
+    ("Dakhla", -16.1, 23.6, True),
+    ("Laayoune", -13.5, 27.1, True),
+    ("Agadir", -9.7, 30.4, True),
+    ("Casablanca", -7.7, 33.65, True),
+    ("Tangier", -6.0, 35.75, True),
+    ("Las Palmas", -15.4, 28.1, False),
+    ("Lanzarote", -13.5, 29.0, False),
+    ("Cadiz", -6.35, 36.5, False),
+    ("Al Hoceima", -3.9, 35.3, False),
+])
+def test_study_area(name, lon, lat, expected):
+    assert in_area(lon, lat) == expected
+
+
+def test_copernicus_rows_drop_land_and_outside_points():
+    lats, lons = [28.0, 30.5], [-15.5, -10.0, -9.5]
+    values = np.full((1, 1, 2, 3), 20.0)
+    values[0, 0, 1, 2] = np.nan  # land
+    dims = ("time", "depth", "latitude", "longitude")
+    ds = xr.Dataset(
+        {v: (dims, values) for v in ("thetao", "so", "uo", "vo")},
+        {"time": [np.datetime64("2025-01-01")], "depth": [0.5], "latitude": lats, "longitude": lons},
+    )
+    assert [(r[1], r[2]) for r in to_rows(ds)] == [(30.5, -10.0)]
 
 
 def test_features_only_use_weeks_known_at_prediction_time(mart):

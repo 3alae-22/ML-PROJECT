@@ -4,11 +4,12 @@ import time
 import requests
 from dotenv import load_dotenv
 
+from src.ingestion.area import POLYGON
+
 load_dotenv()
 
 URL = "https://gateway.api.globalfishingwatch.org/v3/4wings/report"
 DATASET = "public-global-fishing-effort"
-POLYGON = [[-15.0, 29.25], [-15.0, 36.0], [-9.25, 36.0], [-9.25, 29.25], [-15.0, 29.25]]
 
 
 def fetch_gfw(date_start, date_end, retries=4):
