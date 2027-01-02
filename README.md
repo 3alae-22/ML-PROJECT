@@ -1,13 +1,16 @@
-# Prévision des zones de pêche, côte atlantique marocaine
+# Fishing zone forecast, Moroccan Atlantic coast
 
-Chaque semaine, le projet répond à une question : quelles sont les 10 zones de 0,5° x 0,5° où la pêche va se concentrer la semaine prochaine ?
+Every week, this project predicts the 10 zones (0.5° x 0.5°) where fishing will concentrate next week.
 
-## Lancer le projet
+It uses fishing hours from Global Fishing Watch and ocean data from Copernicus Marine. Airflow runs the pipelines, dbt prepares the data in PostgreSQL, XGBoost makes the forecast, MLflow stores the models and Streamlit shows the map.
 
-Prérequis : Docker Desktop, [uv](https://docs.astral.sh/uv/), une clé API Global Fishing Watch et un compte Copernicus Marine.
+## Getting started
 
-1. Copier `src/ingestion/.env.example` vers `src/ingestion/.env` et remplir les trois valeurs.
-2. Charger les données (la première fois, depuis octobre 2021) :
+You need Docker Desktop, [uv](https://docs.astral.sh/uv/), a Global Fishing Watch API key and a Copernicus Marine account.
+
+1. Copy `src/ingestion/.env.example` to `src/ingestion/.env` and fill in the three values.
+
+2. Load the data. The first run downloads everything since October 2021.
 
 ```powershell
 docker compose -f docker/docker-compose.yaml up -d db
@@ -16,85 +19,72 @@ uv run python -m src.ingestion.ingest_fishing_data
 uv run python -m src.ingestion.ingest_copernicus
 ```
 
-3. Démarrer tous les services :
+3. Start all the services.
 
 ```powershell
 docker compose -f docker/docker-compose.yaml up -d
 ```
 
-4. Activer les deux pipelines. Chacun démarre aussitôt ; attendre la fin du premier (environ 5 minutes) avant d’activer le second :
+4. Turn on the first pipeline and wait for it to finish (about 5 minutes).
 
 ```powershell
 docker exec airflow airflow dags unpause data_pipeline
+```
+
+5. Turn on the second pipeline.
+
+```powershell
 docker exec airflow airflow dags unpause training_pipeline
 ```
 
-| Service | Adresse |
-| --- | --- |
-| Carte du top 10 | http://localhost:8501 |
+| Service | Address |
+| - | - |
+| Map | http://localhost:8501 |
 | Airflow (admin / admin) | http://localhost:8080 |
 | MLflow | http://localhost:5001 |
 | PostgreSQL | localhost:5000 |
 
-Les mots de passe du fichier compose conviennent à un usage local uniquement.
+The passwords in the compose file are for local use only.
 
-## Flux
+## How it works
 
-`raw_*` -> `stg_*` -> `mart_weekly_zone` -> `table_features` -> modèle -> `predictions` -> carte
+`data_pipeline` runs every day. It downloads the missing dates, runs dbt and its tests, builds the features and updates the forecast.
 
-- `data_pipeline` (chaque jour) : télécharge les dates absentes, lance dbt et ses tests, calcule les features et la prédiction.
-- `training_pipeline` (chaque semaine) : entraîne un XGBoost, ne le promeut que s'il bat le champion (ou la meilleure baseline s'il n'y a pas de champion), puis met à jour la prédiction.
+`training_pipeline` runs every week. It trains a new model and keeps it only if it beats the current one. The first model must beat the best baseline.
 
-L'ingestion accepte `--start` et `--end` pour tester sur quelques jours :
+## Results
 
-```powershell
-uv run python -m src.ingestion.ingest_fishing_data --start 2025-12-01 --end 2025-12-07
-```
+The score is the share of real fishing hours that falls inside the 10 predicted zones. The predicted week comes two weeks after the last complete week of data.
 
-## Résultats
+| Period | Model | Last known week | Fixed zones | Perfect top 10 |
+| - | - | - | - | - |
+| Validation (2025) | 63.8% | 56.1% | 57.4% | 85.6% |
+| Test (2026) | 63.8% | 55.7% | 58.1% | 88.5% |
 
-Part des heures de pêche réelles captée par les 10 zones prédites, deux semaines après la dernière semaine de données complète. Exécution du 1er janvier 2027, modèle `fishing_weekly_zones_h2` version 1.
+The first baseline repeats the top 10 of the last known week. The second one always picks the same 10 zones, the best ones of the previous 52 weeks.
 
-| Période | Modèle | Dernière semaine connue | Zones fixes | Top 10 parfait |
-| --- | --- | --- | --- | --- |
-| Validation (30/12/2024 au 28/12/2025) | 63,8 % | 56,1 % | 57,4 % | 85,6 % |
-| Test (29/12/2025 au 27/12/2026) | 63,8 % | 55,7 % | 58,1 % | 88,5 % |
+On the test, the model gains 5.7 points over the best baseline (95% interval: 2.4 to 8.9) and does better in 42 weeks out of 52.
 
-Deux baselines sans modèle :
+These numbers come from the run of January 1, 2027.
 
-- **Dernière semaine connue** : le top 10 de la dernière semaine connue au moment de prédire, donc deux semaines avant la semaine visée.
-- **Zones fixes** : toujours les 10 mêmes zones, celles qui ont eu le plus d'heures pendant les 52 semaines précédant la période.
+## Limits
 
-Gain du modèle sur le test, avec un intervalle à 95 % par bootstrap sur les semaines :
-
-- 5,7 points sur les zones fixes, la baseline la plus forte (2,4 à 8,9). Il fait mieux 42 semaines sur 52.
-- 8,1 points sur la dernière semaine connue (4,5 à 11,9). Il fait mieux 38 semaines sur 52.
-
-À titre de repère, le top 10 de la semaine juste avant la semaine visée ferait 64,8 %, un peu mieux que le modèle. Cette semaine n'est pas encore publiée quand on prédit : elle ne peut pas servir en pratique.
-
-Une première version prédisait une semaine après les données : 67,7 % contre 64,8 % sur le test. Elle a été remplacée car elle visait une semaine déjà commencée. Le test a donc été consulté pour deux versions, sans servir à aucun réglage.
+1. The forecast changes little from one week to the next. The model finds only 36% of the zones that newly enter the real top 10.
+2. The validation score is slightly optimistic, because it is the best of 72 settings. The test was also checked for two versions of the project.
+3. Fishing data arrives 5 days late and ocean data about 5 weeks late. The map shows the next week from Friday to Sunday, and the current week from Monday to Thursday.
+4. Predicted hours are only meant to rank the zones. They underestimate the real volumes.
+5. Boats without AIS do not appear in the data.
 
 ## Tests
 
 ```powershell
 uv run pytest
-docker compose -f docker/docker-compose.yaml run --rm dbt test
 ```
 
 ## Notebooks
 
-- `01_donnees.ipynb` : couverture, agrégations, choix de la taille des zones.
-- `02_exploration.ipynb` : volume, saison, concentration, intérêt du passé récent.
-- `03_modele.ipynb` : modèle face à la baseline, apport de chaque groupe de features.
-
-Ils sont enregistrés avec leurs résultats. Pour les relancer, démarrer les services puis ouvrir les fichiers avec l'environnement `.venv` créé par `uv sync`.
-
-## Limites
-
-- Les prédictions changent peu : sur le test, 8,7 zones sur 10 sont les mêmes d'une semaine à l'autre, contre 5,5 en réalité. Le modèle ne trouve que 36 % des zones qui entrent dans le vrai top 10.
-- Le score de validation est le meilleur de 72 réglages, il est donc un peu optimiste. Changer seulement la graine aléatoire le fait varier d'environ 1,5 point.
-- Les données de pêche arrivent avec 5 jours de retard. La carte montre la semaine suivante du vendredi au dimanche, et la semaine en cours du lundi au jeudi.
-- Les heures prévues servent à classer les zones. Le modèle apprend sur `log(1 + heures)` et sous-estime les volumes.
-- Le même test sert à comparer le champion à ses successeurs à chaque entraînement. À la longue, ce score devient optimiste.
-- Copernicus est publié avec environ 5 semaines de retard. Le modèle n'utilise donc que des valeurs vieilles de 7 semaines.
-- Les heures de pêche viennent des navires visibles par Global Fishing Watch. Les bateaux sans AIS n'apparaissent pas.
+| File | Content |
+| - | - |
+| `01_data.ipynb` | Data coverage and zone size |
+| `02_exploration.ipynb` | Seasons, concentration and value of recent weeks |
+| `03_model.ipynb` | Model against the baseline, and value of each feature group |

@@ -224,13 +224,13 @@ __marimo__/
 docker/postgres/data/
 docker/postgres/backup.sql
 
-# --- MLflow ---
+# MLflow
 mlruns/
 mlartifacts/
 mlflow.db
 notebooks/mlflow/
 
-# --- Airflow ---
+# Airflow
 dags/__pycache__/
 docker/airflow/logs/
 docker/airflow/plugins/__pycache__/
@@ -239,24 +239,24 @@ airflow.cfg
 airflow-webserver.pid
 standalone_admin_password.txt
 
-# --- dbt ---
+# dbt
 docker/dbt/target/
 docker/dbt/dbt_packages/
 docker/dbt/logs/
 .dbt/
 
-# --- Data (à adapter selon ta politique) ---
+# Data
 data/raw/
 data/processed/
 *.csv
 *.parquet
 !data/**/sample*.csv
 
-# --- Plots / outputs générés ---
+# Generated plots
 notebooks/plots/*
 !notebooks/plots/.gitkeep
 
-# --- Model artifacts ---
+# Model artifacts
 *.pkl
 *.joblib
 docker/mlflow/artifacts/1/

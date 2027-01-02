@@ -6,7 +6,7 @@ from src.db import get_engine
 
 HALF = 0.25
 
-st.set_page_config(page_title="Zones de pêche", layout="wide")
+st.set_page_config(page_title="Fishing zones", layout="wide")
 
 
 @st.cache_data(ttl=300)
@@ -21,7 +21,7 @@ def load():
 try:
     data = load()
 except Exception:
-    st.error("Prédictions absentes ou dans un ancien format. Lance training_pipeline dans Airflow.")
+    st.error("Predictions are missing or in an old format. Run training_pipeline in Airflow.")
     st.stop()
 
 week = pd.to_datetime(data["week"].iloc[0])
@@ -33,10 +33,10 @@ top["polygon"] = [
 top["label"] = top["rank"].astype(str)
 top["hours"] = top["predicted_hours"].round().astype(int)
 
-st.title("Où la pêche va-t-elle se concentrer ?")
+st.title("Where will fishing concentrate?")
 st.caption(
-    f"Semaine du {week:%d/%m/%Y} au {week + pd.Timedelta(days=6):%d/%m/%Y}. "
-    f"Zones de 0,5° x 0,5°, modèle version {data['model_version'].iloc[0]}."
+    f"Week from {week:%d %b %Y} to {week + pd.Timedelta(days=6):%d %b %Y}. "
+    f"Zones of 0.5° x 0.5°, model version {data['model_version'].iloc[0]}."
 )
 
 left, right = st.columns([3, 2])
@@ -51,7 +51,7 @@ with left:
                 pdk.Layer("TextLayer", top, get_position=["zone_lon", "zone_lat"], get_text="label",
                           get_size=16, get_color=[255, 255, 255]),
             ],
-            tooltip={"text": "Zone {rank}\nHeures prévues : {hours}"},
+            tooltip={"text": "Zone {rank}\nPredicted hours: {hours}"},
         ),
         height=620,
     )
@@ -59,8 +59,8 @@ with right:
     st.subheader("Top 10")
     st.dataframe(
         top[["rank", "zone_lat", "zone_lon", "predicted_hours", "last_known_hours"]].rename(columns={
-            "rank": "Rang", "zone_lat": "Latitude", "zone_lon": "Longitude",
-            "predicted_hours": "Heures prévues", "last_known_hours": "Dernière connue",
-        }).round({"Heures prévues": 1, "Dernière connue": 1}),
+            "rank": "Rank", "zone_lat": "Latitude", "zone_lon": "Longitude",
+            "predicted_hours": "Predicted hours", "last_known_hours": "Last known",
+        }).round({"Predicted hours": 1, "Last known": 1}),
         hide_index=True,
     )
