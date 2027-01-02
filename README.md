@@ -73,20 +73,21 @@ The `method` column of `dev.predictions` tells what made the forecast, and the m
 
 The score is the share of real fishing hours that falls inside the 10 predicted zones. The predicted week comes two weeks after the last complete week of data.
 
-| Period | Model | Last known week | Rolling mean | Fixed zones | Perfect top 10 |
-| - | - | - | - | - | - |
-| Validation (2025) | 55.4% | 49.4% | 51.1% | 52.0% | 70.7% |
-| Test (2026) | 51.1% | 46.3% | 46.9% | 48.7% | 68.0% |
+| Period | Model | Last known week | Rolling mean | Fixed zones | 12 weeks + last year | Perfect top 10 |
+| - | - | - | - | - | - | - |
+| Validation (2025) | 55.4% | 49.4% | 51.1% | 52.0% | 54.4% | 70.7% |
+| Test (2026) | 51.1% | 46.3% | 46.9% | 48.7% | 50.1% | 68.0% |
 
-There are three baselines. The first repeats the top 10 of the last known week. The second uses the mean hours of the last 12 known weeks. This window was chosen on the validation, among 4, 12 and 52 weeks. The third always picks the same 10 zones, the best ones of the previous 52 weeks.
+There are four baselines. The first repeats the top 10 of the last known week. The second uses the mean hours of the last 12 known weeks. This window was chosen on the validation, among 4, 12 and 52 weeks. The third always picks the same 10 zones, the best ones of the previous 52 weeks. The fourth adds the mean hours of the last 12 known weeks and the hours of the same week one year ago. It was the best of five simple rules tried on the validation, so its validation score is slightly optimistic.
 
 | Model against (test) | Gain | 95% interval | Weeks won |
 | - | - | - | - |
 | Last known week | 4.8 points | 0.7 to 8.9 better | 31 of 52 |
 | Rolling mean | 4.2 points | 1.0 to 7.4 better | 35 of 52 |
 | Fixed zones | 2.5 points | 0.8 worse to 5.4 better | 33 of 52 |
+| 12 weeks + last year | 1.1 points | 1.4 worse to 3.4 better | 29 of 52 |
 
-Fixed zones are the best baseline, and the gain over them is not proven.
+The fourth baseline is the best one. The gain of the model over it, and over the fixed zones, is not proven.
 
 With 5 different random seeds, the same settings score between 50.5% and 51.2% on the test.
 
@@ -98,7 +99,7 @@ With 5 different random seeds, the same settings score between 50.5% and 51.2% o
 
 An older version scored 63.8% on a smaller area. The two scores cannot be compared: the area, the number of zones and the total hours are different.
 
-These numbers come from January 2, 2027 and model `fishing_weekly_zones_atlantic_h2` version 1, the champion. The served model is a retrained copy, so it has no test score of its own. To print the baselines and the three comparisons:
+These numbers come from January 2, 2027 and model `fishing_weekly_zones_atlantic_h2` version 1, the champion. The served model is a retrained copy, so it has no test score of its own. To print the baselines and the four comparisons:
 
 ```powershell
 uv run python -m src.training.evaluate

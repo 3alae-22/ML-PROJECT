@@ -63,12 +63,18 @@ def best_window(valid):
     return max(WINDOWS, key=lambda w: rolling_share(valid, w))
 
 
+def seasonal_score(df):
+    """Recent activity plus the same week one year ago."""
+    return (df["hours_mean_12"] + df["hours_lag_52"]).to_numpy()
+
+
 def baseline_scores(df, past, window):
     """Scores of every baseline, by name."""
     return {
         "last known week": df[LAST_KNOWN].to_numpy(),
         "fixed zones": fixed_score(df, past),
         f"rolling mean of {window} weeks": df[f"hours_mean_{window}"].to_numpy(),
+        "12 weeks + last year": seasonal_score(df),
     }
 
 
@@ -116,6 +122,7 @@ if __name__ == "__main__":
         print(f"{name}: {part['week'].min().date()} -> {part['week'].max().date()}, "
               f"{part['week'].nunique()} weeks, baseline {baseline_share(part):.4f}, "
               f"fixed zones {fixed_share(part, past):.4f}, "
+              f"12 weeks + last year {top_share(part, seasonal_score(part)):.4f}, "
               f"best possible {top_share(part, part['fishing_hours']):.4f}")
         print("  rolling means:", ", ".join(f"{w} weeks {rolling_share(part, w):.4f}" for w in WINDOWS))
 

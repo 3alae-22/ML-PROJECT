@@ -17,8 +17,8 @@ from src.ingestion.ingest_copernicus import to_rows
 from src.training import predict as prediction
 from src.training import promote as promotion
 from src.training.evaluate import (
-    TEST_WEEKS, VALID_WEEKS, baseline_share, best_baseline, best_window, by_region, fixed_share, gain_over,
-    rolling_share, split_weeks, top_share,
+    TEST_WEEKS, VALID_WEEKS, baseline_scores, baseline_share, best_baseline, best_window, by_region, fixed_share,
+    gain_over, rolling_share, seasonal_score, split_weeks, top_share,
 )
 from src.training.predict import baseline_forecast
 from src.training.promote import choose
@@ -194,6 +194,18 @@ def test_rolling_window_is_the_best_one_on_validation():
     assert rolling_share(df, 4) == pytest.approx(0.5)
     assert rolling_share(df, 12) == pytest.approx(0.95)
     assert best_window(df) == 12
+
+
+def test_seasonal_baseline_adds_recent_hours_and_last_year():
+    target = pd.DataFrame({
+        "week": WEEKS[60], "zone_lat": list(range(11)), "zone_lon": 0, "fishing_hours": [50.0] + [5.0] * 10,
+        LAST_KNOWN: [0.0] + [1.0] * 10, "hours_mean_12": [6.0] + [4.0, 9.0] * 5, "hours_lag_52": [5.0] + [6.0, 1.0] * 5,
+    })
+    # zone 0 is first only when both parts are added
+    assert seasonal_score(target).tolist() == [11.0] + [10.0] * 10
+    scores = baseline_scores(target, target, 12)
+    assert len(scores) == 4
+    assert scores["12 weeks + last year"].tolist() == seasonal_score(target).tolist()
 
 
 def test_gain_over():
