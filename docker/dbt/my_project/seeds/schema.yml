@@ -1,0 +1,26 @@
+version: 2
+
+seeds:
+  - name: fishery_closures
+    description: >
+      Small pelagic closures reported by a source. end_date is excluded.
+      published_on is the decision date, or the first dated article when the decision date is unknown.
+      An empty published_on means the row is never used as a feature.
+      Periods without a row are unknown, not open.
+      Latitudes from decisions 5/22, 6/22 and PP-01/26: Taghnaje 31.2333, Cap Boujdour 26.1253, Cap Blanc 20.7667.
+      Port latitudes: Dakhla 23.68, Safi 32.30. 35.8 is the northern edge of the study area.
+      Sources disagree on the southern limit of PP-09/26: Dakhla (used here) or Cap Blanc.
+    config:
+      column_types:
+        lat_min: float
+        lat_max: float
+        start_date: date
+        end_date: date
+        published_on: date
+    columns:
+      - name: start_date
+        tests: [not_null]
+      - name: end_date
+        tests: [not_null]
+      - name: source_url
+        tests: [not_null]

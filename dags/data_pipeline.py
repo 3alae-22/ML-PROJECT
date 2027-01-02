@@ -27,6 +27,7 @@ def data_pipeline():
 
         return main()
 
+    dbt_seed = BashOperator(task_id="dbt_seed", bash_command=DBT.format("seed"))
     dbt_run = BashOperator(task_id="dbt_run", bash_command=DBT.format("run"))
     dbt_test = BashOperator(task_id="dbt_test", bash_command=DBT.format("test"))
 
@@ -42,7 +43,7 @@ def data_pipeline():
 
         return predict()
 
-    [extract_gfw(), extract_copernicus()] >> dbt_run >> dbt_test >> build_features() >> predict()
+    [extract_gfw(), extract_copernicus()] >> dbt_seed >> dbt_run >> dbt_test >> build_features() >> predict()
 
 
 data_pipeline()

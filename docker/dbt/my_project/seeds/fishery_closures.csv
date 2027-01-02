@@ -1,0 +1,13 @@
+species_group,lat_min,lat_max,start_date,end_date,published_on,decision,source_url
+small_pelagics,20.7667,26.1253,2022-01-01,2022-02-01,,Atlantic south rest period (number not found),https://maritimenews.ma/peche/10606-peche-durable-au-maroc-le-departement-de-tutelle-adopte-de-nouvelles-mesures-pour-assurer-l-exploitation-durable-de-la-pecherie-des-petits-pelagiques
+small_pelagics,26.1253,31.2333,2023-01-01,2023-02-01,2022-12-28,5/22,https://medias24.com/2022/12/28/fermeture-de-plusieurs-zones-a-la-pecherie-des-petits-pelagiques-en-janvier-2023-ministere/
+small_pelagics,20.7667,26.1253,2023-01-01,2023-02-01,2022-12-28,6/22,https://medias24.com/2022/12/28/fermeture-de-plusieurs-zones-a-la-pecherie-des-petits-pelagiques-en-janvier-2023-ministere/
+small_pelagics,26.1253,31.2333,2024-01-01,2024-02-01,2024-01-02,2024 Atlantic centre (number not found),https://fr.le360.ma/societe/peche-a-la-sardine-les-ports-du-sud-a-larret_3HF55U6RZ5ED5ASQEWJOFBFQCM/
+small_pelagics,20.7667,26.1253,2024-01-01,2024-02-15,2024-01-02,2024 Atlantic south (number not found),https://fr.le360.ma/societe/peche-a-la-sardine-les-ports-du-sud-a-larret_3HF55U6RZ5ED5ASQEWJOFBFQCM/
+sardine,26.1253,31.2333,2025-01-01,2025-02-15,2024-12-14,2025 Atlantic centre (number not found),https://www.laverite.ma/revue-de-presse-quotidienne-du-samedi-14-decembre-2024/
+sardine,20.7667,26.1253,2025-01-01,2025-02-28,2024-12-14,2025 Atlantic south (number not found),https://www.laverite.ma/revue-de-presse-quotidienne-du-samedi-14-decembre-2024/
+sardine,26.1253,31.2333,2026-01-01,2026-02-15,2025-11-05,05/25,https://fr.le360.ma/societe/peche-les-sardines-entrent-dans-la-periode-de-repos-biologique_HR5FE6DDRNATRDN6J56BK5BRSE/
+sardine,20.7667,26.1253,2026-01-01,2026-02-28,2025-11-05,PP-04/25,https://fr.le360.ma/societe/peche-les-sardines-entrent-dans-la-periode-de-repos-biologique_HR5FE6DDRNATRDN6J56BK5BRSE/
+small_pelagics,20.7667,26.1253,2026-01-01,2026-02-15,2026-01-30,PP-01/26,https://www.dakhlanews.com/62778/
+small_pelagics,23.68,32.3,2026-12-20,2027-02-04,2026-12-11,PP-09/26,https://fr.hespress.com/500092-interdiction-temporaire-de-la-peche-des-petits-pelagiques.html
+small_pelagics,32.3,35.8,2026-12-20,2027-01-23,2026-12-11,PP-09/26,https://fr.hespress.com/500092-interdiction-temporaire-de-la-peche-des-petits-pelagiques.html

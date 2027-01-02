@@ -6,8 +6,8 @@ import pytest
 import xarray as xr
 
 from src.build_features.build_features import (
-    BASE_FEATURES, GEAR_FEATURES, GEARS, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG,
-    make_features,
+    BASE_FEATURES, CLOSURE_FEATURES, GEAR_FEATURES, GEARS, HORIZON, LAST_KNOWN, OCEAN, OCEAN_LAG,
+    closed_share, make_features,
 )
 from src.db import group_dates
 from src.ingestion.area import in_area
@@ -16,7 +16,11 @@ from src.training.evaluate import TEST_WEEKS, VALID_WEEKS, baseline_share, fixed
 from src.training.promote import should_promote
 
 WEEKS = pd.date_range("2022-01-03", periods=120, freq="7D")
-FEATURES = BASE_FEATURES + GEAR_FEATURES
+FEATURES = BASE_FEATURES + GEAR_FEATURES + CLOSURE_FEATURES
+CLOSURES = pd.DataFrame({
+    "lat_min": [30.0], "lat_max": [31.0], "start_date": ["2023-07-01"],
+    "end_date": ["2023-07-20"], "published_on": ["2023-06-20"],
+})
 
 
 @pytest.fixture
@@ -61,7 +65,7 @@ def test_features_only_use_weeks_known_at_prediction_time(mart):
     cut = WEEKS[80]
     changed = mart.copy()
     changed.loc[changed["week"] > cut - pd.Timedelta(weeks=HORIZON), ["fishing_hours", *GEARS, *OCEAN]] = 9999.0
-    before, after = make_features(mart), make_features(changed)
+    before, after = make_features(mart, CLOSURES), make_features(changed, CLOSURES)
     for frame in (before, after):
         frame.drop(frame[frame["week"] > cut].index, inplace=True)
     pd.testing.assert_frame_equal(before[FEATURES], after[FEATURES])
@@ -71,14 +75,14 @@ def test_ocean_features_respect_publication_delay(mart):
     cut = WEEKS[80]
     changed = mart.copy()
     changed.loc[changed["week"] > cut - pd.Timedelta(weeks=OCEAN_LAG), OCEAN] = 9999.0
-    before, after = make_features(mart), make_features(changed)
+    before, after = make_features(mart, CLOSURES), make_features(changed, CLOSURES)
     pd.testing.assert_frame_equal(
         before.loc[before["week"] == cut, FEATURES], after.loc[after["week"] == cut, FEATURES]
     )
 
 
 def test_predicted_week_is_added_without_target(mart):
-    out = make_features(mart)
+    out = make_features(mart, CLOSURES)
     last = out[out["week"] == out["week"].max()]
     assert last["week"].iloc[0] == WEEKS[-1] + pd.Timedelta(weeks=HORIZON)
     assert last["fishing_hours"].isna().all()
@@ -86,8 +90,24 @@ def test_predicted_week_is_added_without_target(mart):
     np.testing.assert_allclose(last[LAST_KNOWN], previous["fishing_hours"])
 
 
+def test_closed_share():
+    weeks = pd.Series(pd.to_datetime(["2023-06-19", "2023-06-26", "2023-07-03", "2023-07-17", "2023-07-24"]))
+    share = closed_share(weeks, pd.Series(30.5, index=weeks.index), CLOSURES)
+    # unknown before publication and after the end, 2 days closed in the week of June 26
+    np.testing.assert_allclose(share, [np.nan, 2 / 7, 1, 3 / 7, np.nan])
+    assert closed_share(weeks, pd.Series(35.0, index=weeks.index), CLOSURES).isna().all()
+
+
+def test_closure_is_ignored_until_published_before_the_forecast():
+    week = pd.Series(pd.to_datetime(["2023-07-03"]))  # forecast made on 2023-06-30
+    lat = pd.Series([30.5])
+    assert closed_share(week, lat, CLOSURES.assign(published_on="2023-06-29")).iloc[0] == 1
+    assert closed_share(week, lat, CLOSURES.assign(published_on="2023-06-30")).isna().all()
+    assert closed_share(week, lat, CLOSURES.assign(published_on=None)).isna().all()
+
+
 def test_split_is_chronological(mart):
-    train, valid, test = split_weeks(make_features(mart))
+    train, valid, test = split_weeks(make_features(mart, CLOSURES))
     assert train["week"].max() < valid["week"].min()
     assert valid["week"].max() < test["week"].min()
     assert (valid["week"].nunique(), test["week"].nunique()) == (VALID_WEEKS, TEST_WEEKS)

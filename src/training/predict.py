@@ -20,7 +20,8 @@ def predict():
         print("No champion model yet, nothing to predict")
         return None
     model = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version}")
-    out = df[["week", "zone_lat", "zone_lon", LAST_KNOWN]].rename(columns={LAST_KNOWN: "last_known_hours"})
+    out = df[["week", "zone_lat", "zone_lon", LAST_KNOWN, "pelagic_closed_share"]]
+    out = out.rename(columns={LAST_KNOWN: "last_known_hours"})
     out["predicted_hours"] = np.expm1(model.predict(df[FEATURES])).clip(min=0)
     out = out.sort_values("predicted_hours", ascending=False).reset_index(drop=True)
     out["rank"] = out.index + 1
